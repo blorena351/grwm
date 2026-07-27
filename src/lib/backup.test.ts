@@ -1,0 +1,329 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { db } from '../db/schema'
+import {
+  ErroBackup,
+  VERSAO_BACKUP,
+  blobParaDataUrl,
+  contagensAtuais,
+  dataUrlParaBlob,
+  exportarTudo,
+  formatarBytes,
+  importarTudo,
+  nomeDoFicheiro,
+  resumoDoBackup,
+} from './backup'
+import type { Backup } from './backup'
+import type { CheckIn, Outfit, Peca, Viagem } from '../types'
+
+/** Bytes reconhecíveis (cabeçalho JPEG + lixo) para provar que a foto
+    atravessa o base64 sem se alterar. */
+const BYTES_FOTO = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0xff])
+const foto = () => new Blob([BYTES_FOTO], { type: 'image/jpeg' })
+
+const bytesDe = async (blob: Blob) => [
+  ...new Uint8Array(await blob.arrayBuffer()),
+]
+
+const textoDe = async (blob: Blob) =>
+  new TextDecoder().decode(new Uint8Array(await bytesDe(blob)))
+
+const peca = (over: Partial<Peca> = {}): Peca => ({
+  foto: foto(),
+  nome: 'Camisola de lã',
+  categoria: 'camisola',
+  cor: 'Bege',
+  tecido: 'lã',
+  marca: 'Uniqlo',
+  tags: ['Casual'],
+  warmth: 4,
+  waterproof: false,
+  createdAt: new Date('2026-07-20T10:00:00.000Z'),
+  ...over,
+})
+
+const outfit = (over: Partial<Outfit> = {}): Outfit => ({
+  foto: foto(),
+  nome: 'Sexta-feira',
+  pecaIds: [],
+  favorito: true,
+  createdAt: new Date('2026-07-21T10:00:00.000Z'),
+  ...over,
+})
+
+const viagem = (over: Partial<Viagem> = {}): Viagem => ({
+  destino: { nome: 'Berlim', lat: 52.52, lon: 13.4, pais: 'Alemanha' },
+  dataInicio: '2026-08-01',
+  dataFim: '2026-08-05',
+  mala: [{ pecaId: 1, feito: true }],
+  createdAt: new Date('2026-07-22T10:00:00.000Z'),
+  ...over,
+})
+
+const checkin = (over: Partial<CheckIn> = {}): CheckIn => ({
+  date: '2026-07-26',
+  outfitId: null,
+  sugeridos: [1],
+  weather: {
+    date: '2026-07-26',
+    tMin: 12,
+    tMax: 20,
+    apparentMin: 11,
+    apparentMax: 19,
+    precipProb: 10,
+    windMax: 8,
+    weatherCode: 1,
+  },
+  ...over,
+})
+
+/** Semeia um catálogo pequeno mas ligado: o outfit aponta para a peça e a
+    viagem tem essa peça na mala. */
+async function semear() {
+  const pecaId = await db.pecas.add(peca())
+  const outfitId = await db.outfits.add(outfit({ pecaIds: [pecaId] }))
+  await db.viagens.add(viagem({ mala: [{ pecaId, feito: true }] }))
+  await db.checkins.add(checkin({ outfitId }))
+  return { pecaId, outfitId }
+}
+
+const ficheiroJSON = (conteudo: unknown) =>
+  new Blob([typeof conteudo === 'string' ? conteudo : JSON.stringify(conteudo)], {
+    type: 'application/json',
+  })
+
+const lerJSON = async (ficheiro: Blob): Promise<Backup> =>
+  JSON.parse(await textoDe(ficheiro))
+
+beforeEach(async () => {
+  await Promise.all([
+    db.pecas.clear(),
+    db.outfits.clear(),
+    db.viagens.clear(),
+    db.checkins.clear(),
+  ])
+})
+
+describe('serialização de fotos', () => {
+  it('preserva os bytes num round-trip Blob → data URL → Blob', async () => {
+    const url = await blobParaDataUrl(foto())
+    expect(url.startsWith('data:image/jpeg;base64,')).toBe(true)
+
+    const volta = dataUrlParaBlob(url)
+    expect(volta.type).toBe('image/jpeg')
+    expect(await bytesDe(volta)).toEqual([...BYTES_FOTO])
+  })
+
+  it('aguenta fotos grandes (o base64 vai por blocos)', async () => {
+    const grande = new Uint8Array(200_000).map((_, i) => i % 256)
+    const volta = dataUrlParaBlob(
+      await blobParaDataUrl(new Blob([grande], { type: 'image/jpeg' })),
+    )
+    expect(await bytesDe(volta)).toEqual([...grande])
+  })
+
+  it('rejeita uma foto que não seja data URL', () => {
+    expect(() => dataUrlParaBlob('não é uma foto')).toThrow(ErroBackup)
+    expect(() => dataUrlParaBlob(undefined)).toThrow(ErroBackup)
+  })
+})
+
+describe('exportarTudo', () => {
+  it('escreve o cabeçalho do formato e as fotos em base64', async () => {
+    await semear()
+    const backup = await lerJSON(await exportarTudo())
+
+    expect(backup.versao).toBe(VERSAO_BACKUP)
+    expect(backup.schemaDexie).toBe(db.verno)
+    expect(Number.isNaN(Date.parse(backup.exportadoEm))).toBe(false)
+    expect(backup.dados.pecas).toHaveLength(1)
+    expect(backup.dados.pecas[0].foto).toMatch(/^data:image\/jpeg;base64,/)
+    expect(backup.dados.outfits[0].foto).toMatch(/^data:image\/jpeg;base64,/)
+    // Datas viajam em ISO (JSON não tem tipo data).
+    expect(backup.dados.pecas[0].createdAt).toBe('2026-07-20T10:00:00.000Z')
+  })
+
+  it('exporta uma base vazia sem se queixar', async () => {
+    const backup = await lerJSON(await exportarTudo())
+    expect(backup.dados).toEqual({
+      pecas: [],
+      outfits: [],
+      viagens: [],
+      checkins: [],
+    })
+  })
+})
+
+describe('round-trip exportar → importar', () => {
+  it('devolve os dados iguais, fotos incluídas', async () => {
+    const { pecaId, outfitId } = await semear()
+    const ficheiro = await exportarTudo()
+
+    // Apagar tudo simula o dispositivo novo (ou o browser limpo).
+    await Promise.all([
+      db.pecas.clear(),
+      db.outfits.clear(),
+      db.viagens.clear(),
+      db.checkins.clear(),
+    ])
+    expect(await contagensAtuais()).toEqual({
+      pecas: 0,
+      outfits: 0,
+      viagens: 0,
+      checkins: 0,
+    })
+
+    const resumo = await importarTudo(ficheiro)
+    expect(resumo).toMatchObject({ pecas: 1, outfits: 1, viagens: 1, checkins: 1 })
+
+    const restaurada = await db.pecas.get(pecaId)
+    expect(restaurada).toBeDefined()
+    expect(restaurada?.nome).toBe('Camisola de lã')
+    expect(restaurada?.tags).toEqual(['Casual'])
+    expect(restaurada?.warmth).toBe(4)
+    expect(restaurada?.createdAt).toBeInstanceOf(Date)
+    expect(restaurada?.createdAt.toISOString()).toBe('2026-07-20T10:00:00.000Z')
+
+    // A prova que interessa: a foto volta byte a byte.
+    expect(restaurada?.foto).toBeInstanceOf(Blob)
+    expect(restaurada?.foto.type).toBe('image/jpeg')
+    expect(await bytesDe(restaurada!.foto)).toEqual([...BYTES_FOTO])
+
+    // Os ids são preservados, senão as ligações partiam-se.
+    const outfitRestaurado = await db.outfits.get(outfitId)
+    expect(outfitRestaurado?.pecaIds).toEqual([pecaId])
+    expect(outfitRestaurado?.favorito).toBe(true)
+    expect(await bytesDe(outfitRestaurado!.foto)).toEqual([...BYTES_FOTO])
+
+    const viagemRestaurada = (await db.viagens.toArray())[0]
+    expect(viagemRestaurada.destino.nome).toBe('Berlim')
+    expect(viagemRestaurada.mala).toEqual([{ pecaId, feito: true }])
+
+    const checkinRestaurado = (await db.checkins.toArray())[0]
+    expect(checkinRestaurado.outfitId).toBe(outfitId)
+    expect(checkinRestaurado.weather.tMax).toBe(20)
+  })
+
+  it('substitui o que lá estava — não junta', async () => {
+    await semear()
+    const ficheiro = await exportarTudo()
+
+    // Estado diferente no "outro dispositivo".
+    await db.pecas.clear()
+    await db.pecas.add(peca({ nome: 'Peça só deste telemóvel' }))
+    await db.pecas.add(peca({ nome: 'Outra qualquer' }))
+    expect(await db.pecas.count()).toBe(2)
+
+    await importarTudo(ficheiro)
+
+    const nomes = (await db.pecas.toArray()).map((p) => p.nome)
+    expect(nomes).toEqual(['Camisola de lã'])
+  })
+
+  it('a base continua a aceitar peças novas depois do restauro', async () => {
+    await semear()
+    const ficheiro = await exportarTudo()
+    await db.pecas.clear()
+    await importarTudo(ficheiro)
+
+    const novoId = await db.pecas.add(peca({ nome: 'Comprada hoje' }))
+    expect(await db.pecas.count()).toBe(2)
+    expect((await db.pecas.get(novoId))?.nome).toBe('Comprada hoje')
+  })
+})
+
+describe('resumoDoBackup', () => {
+  it('conta o que o ficheiro traz sem tocar na base', async () => {
+    await semear()
+    await db.pecas.add(peca({ nome: 'Segunda peça' }))
+    const ficheiro = await exportarTudo()
+
+    const antes = await contagensAtuais()
+    const resumo = await resumoDoBackup(ficheiro)
+
+    expect(resumo.pecas).toBe(2)
+    expect(resumo.outfits).toBe(1)
+    expect(resumo.viagens).toBe(1)
+    expect(resumo.checkins).toBe(1)
+    expect(Number.isNaN(Date.parse(resumo.exportadoEm))).toBe(false)
+
+    // Nada mudou: nem contagens nem conteúdo.
+    expect(await contagensAtuais()).toEqual(antes)
+    const pecas = await db.pecas.toArray()
+    expect(pecas.map((p) => p.nome)).toEqual(['Camisola de lã', 'Segunda peça'])
+    expect(await bytesDe(pecas[0].foto)).toEqual([...BYTES_FOTO])
+  })
+})
+
+describe('ficheiros que não servem', () => {
+  const casos: [string, Blob, RegExp][] = [
+    ['ficheiro vazio', ficheiroJSON('   '), /vazio/i],
+    ['não é JSON', ficheiroJSON('isto é uma foto, não um backup'), /não é JSON/i],
+    ['JSON de outra coisa', ficheiroJSON({ qualquer: 'coisa' }), /não é um backup/i],
+    ['JSON que não é objeto', ficheiroJSON('[1, 2, 3]'), /não é um backup/i],
+    [
+      'versão desconhecida',
+      ficheiroJSON({ versao: 99, dados: { pecas: [], outfits: [], viagens: [], checkins: [] } }),
+      /versão 99/i,
+    ],
+    [
+      'tabela em falta',
+      ficheiroJSON({ versao: 1, dados: { pecas: [], outfits: [], viagens: [] } }),
+      /check-ins/i,
+    ],
+    [
+      'lista com lixo dentro',
+      ficheiroJSON({
+        versao: 1,
+        dados: { pecas: ['?'], outfits: [], viagens: [], checkins: [] },
+      }),
+      /peças/i,
+    ],
+  ]
+
+  it.each(casos)('rejeita %s com erro em português', async (_nome, ficheiro, padrao) => {
+    await expect(resumoDoBackup(ficheiro)).rejects.toThrow(ErroBackup)
+    await expect(resumoDoBackup(ficheiro)).rejects.toThrow(padrao)
+    await expect(importarTudo(ficheiro)).rejects.toThrow(ErroBackup)
+  })
+
+  it('não apaga nada quando o ficheiro é inválido', async () => {
+    await semear()
+    const antes = await contagensAtuais()
+
+    await expect(importarTudo(ficheiroJSON('lixo'))).rejects.toThrow(ErroBackup)
+    await expect(
+      importarTudo(
+        ficheiroJSON({
+          versao: 1,
+          dados: {
+            pecas: [{ nome: 'sem foto', createdAt: '2026-01-01' }],
+            outfits: [],
+            viagens: [],
+            checkins: [],
+          },
+        }),
+      ),
+    ).rejects.toThrow(ErroBackup)
+
+    expect(await contagensAtuais()).toEqual(antes)
+  })
+})
+
+describe('nomeDoFicheiro', () => {
+  it('usa a data local no nome', () => {
+    expect(nomeDoFicheiro(new Date(2026, 6, 5))).toBe('grwm-backup-2026-07-05.json')
+  })
+})
+
+describe('formatarBytes', () => {
+  it.each([
+    [0, '0 B'],
+    [512, '512 B'],
+    [2048, '2 KB'],
+    [1024 * 1024 * 1.25, '1,3 MB'],
+    [1024 * 1024 * 1024 * 1.5, '1,5 GB'],
+    [-1, '—'],
+  ])('%i → %s', (bytes, esperado) => {
+    expect(formatarBytes(bytes)).toBe(esperado)
+  })
+})

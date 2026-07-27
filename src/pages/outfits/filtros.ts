@@ -20,15 +20,6 @@ export function correspondeOutfit(
   return alvo.includes(termo)
 }
 
-/** A peça corresponde ao termo (nome, cor, marca ou tecido), para o picker. */
-export function correspondePeca(peca: Peca, termo: string): boolean {
-  if (!termo) return true
-  const alvo = normalizar(
-    [peca.nome ?? '', peca.cor, peca.marca, peca.tecido].join(' '),
-  )
-  return alvo.includes(termo)
-}
-
 /** Tags do outfit = união das tags das suas peças, sem repetir. */
 export function tagsDoOutfit(pecas: Peca[]): string[] {
   return [...new Set(pecas.flatMap((p) => p.tags))]

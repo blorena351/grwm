@@ -1,7 +1,9 @@
 import { useState } from 'react'
+import { Chip } from '../../components/Chip'
 import { PecaCard } from '../../components/PecaCard'
 import { SearchInput } from '../../components/SearchInput'
 import { TagChips } from '../../components/TagChips'
+import { correspondePeca } from '../../lib/pecas'
 import { normalizar } from '../../lib/texto'
 import {
   CATEGORIAS,
@@ -9,7 +11,6 @@ import {
   type Categoria,
   type Peca,
 } from '../../types'
-import { correspondePeca } from './filtros'
 
 type Filtro = Categoria | 'todas'
 
@@ -62,14 +63,14 @@ export function PecaPicker({ pecas, selecionados, onToggle }: Props) {
 
       <div className="sem-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5">
         <Chip
-          ativo={filtro === 'todas'}
+          selecionado={filtro === 'todas'}
           onClick={() => setFiltro('todas')}
           label="Todas"
         />
         {categoriasPresentes.map((c) => (
           <Chip
             key={c}
-            ativo={filtro === c}
+            selecionado={filtro === c}
             onClick={() => setFiltro(c)}
             label={CATEGORIA_LABELS[c]}
           />
@@ -106,30 +107,5 @@ export function PecaPicker({ pecas, selecionados, onToggle }: Props) {
         </ul>
       )}
     </div>
-  )
-}
-
-function Chip({
-  ativo,
-  label,
-  onClick,
-}: {
-  ativo: boolean
-  label: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={ativo}
-      className={`micro shrink-0 border px-3.5 py-1.5 transition-colors ${
-        ativo
-          ? 'border-ink bg-ink text-bg'
-          : 'border-line-2 bg-bg text-ink-2 hover:border-line hover:text-ink'
-      }`}
-    >
-      {label}
-    </button>
   )
 }

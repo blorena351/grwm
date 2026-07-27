@@ -12,7 +12,7 @@ App que cataloga o guarda-roupa pessoal, acompanha meteorologia + localização,
 | Meteorologia | **Open-Meteo** (`api.open-meteo.com`) | Grátis, **sem API key** (OpenWeatherMap exige key), previsão diária até 16 dias, e tem Geocoding API (`geocoding-api.open-meteo.com`) para pesquisar destinos de viagem. |
 | Localização | **Geolocation API do browser** | Nativo, com permissão do utilizador. Fallback: última localização guardada. |
 | Sugestões | **Motor rule-based em funções puras** (`src/engine/`) | Determinístico, testável com Vitest. IA fica para a fase 2. |
-| Router | **react-router-dom** | 4 páginas: Hoje, Peças, Outfits, Viagens. |
+| Router | **react-router-dom** | 4 páginas com tab: Hoje, Peças, Outfits, Viagens. `/definicoes` não tem tab (a nav são 4) — entra-se pelo ícone no cabeçalho da Hoje. |
 | Testes | **Vitest** | Obrigatório no motor de sugestão e repositório de dados. |
 | PWA / service worker | Fora do MVP | Não é necessário para nenhuma feature core. |
 
@@ -94,6 +94,47 @@ Tabelas Dexie: `pecas`, `outfits`, `viagens`, `checkins` (índice único em `dat
 - `location.ts` — hook `useLocation()`: pede geolocalização, guarda última posição conhecida em Dexie/localStorage como fallback, expõe `{coords, status}`.
 - `photos.ts` — `compressPhoto(file: File): Promise<Blob>` via canvas (max 1024px, JPEG q0.8); `usePhotoUrl(blob)` com `URL.createObjectURL` + cleanup.
 
+## Cópia de segurança (`src/lib/backup.ts`)
+
+Não há servidor nem contas: os dados são **por dispositivo** e correm três
+riscos — o utilizador limpar os dados do browser, o Safari do iPhone despejar
+o storage de sites não visitados há uma semana, e a perda do dispositivo. A
+página `/definicoes` responde a isso com um ficheiro de backup, contagens do
+que está guardado e o pedido de storage persistente.
+
+**Formato** — um JSON único, fotos incluídas:
+
+```jsonc
+{
+  "versao": 1,          // versão do formato do ficheiro
+  "schemaDexie": 2,     // versão do schema na altura da exportação (informativo)
+  "exportadoEm": "2026-07-27T04:37:53.622Z",
+  "dados": { "pecas": [], "outfits": [], "viagens": [], "checkins": [] }
+}
+```
+
+- As fotos (`Blob`) viajam como **data URL base64** (`data:image/jpeg;base64,…`);
+  as datas em ISO, e voltam a ser `Date` no restauro.
+- Os **ids são preservados** tal e qual: `Outfit.pecaIds` e `Viagem.mala`
+  ligam-se por id e reatribuí-los partiria as ligações.
+- Nome do ficheiro: `grwm-backup-YYYY-MM-DD.json`.
+
+**Restaurar substitui, não junta.** O restauro apaga o conteúdo atual e escreve
+o do ficheiro, numa transação Dexie (se falhar a meio, a base fica como
+estava). Juntar dois catálogos obrigaria a reconciliar ids em conflito entre
+dispositivos — isso é sincronização, e sincronização exige servidor, que é
+precisamente o que a app não tem. A UI mostra o `resumoDoBackup` antes de
+confirmar, com quantos itens são apagados e quantos importados.
+
+**Storage persistente** — `navigator.storage.persist()` só é chamado por acção
+explícita do utilizador, no botão da página de definições. Chamá-lo no arranque
+faz o Firefox abrir um pedido de permissão vindo do nada.
+
+**Nota sobre os testes**: o `Blob` do jsdom não sobrevive ao structured clone do
+IndexedDB (volta como objeto vazio), o que faria os testes de fotos falhar por
+causa do ambiente. O `src/test/setup.ts` troca o `Blob` global pelo do Node,
+que sobrevive intacto e se comporta como o dos browsers.
+
 ## Estrutura de ficheiros
 
 ```
@@ -109,7 +150,8 @@ src/
     ├── hoje/                 # check-in diário (página inicial "/")
     ├── pecas/                # catálogo de peças  "/pecas"
     ├── outfits/              # catálogo de outfits "/outfits"
-    └── viagens/              # modo viagem "/viagens"
+    ├── viagens/              # modo viagem "/viagens"
+    └── definicoes/           # dados, backup e proteção "/definicoes"
 ```
 
 ## Assets

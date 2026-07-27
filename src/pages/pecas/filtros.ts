@@ -1,17 +1,4 @@
-import { normalizar } from '../../lib/texto'
 import type { Peca } from '../../types'
-
-/**
- * A peça corresponde ao termo de pesquisa (nome, cor, marca ou tecido).
- * `termo` já vem normalizado; vazio corresponde a tudo.
- */
-export function correspondePeca(peca: Peca, termo: string): boolean {
-  if (!termo) return true
-  const alvo = normalizar(
-    [peca.nome ?? '', peca.cor, peca.marca, peca.tecido].join(' '),
-  )
-  return alvo.includes(termo)
-}
 
 /** A peça tem pelo menos uma das tags escolhidas (facet único = OR). */
 export function temAlgumaTag(peca: Peca, tags: string[]): boolean {

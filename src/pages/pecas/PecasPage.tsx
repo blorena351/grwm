@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { Chip } from '../../components/Chip'
 import { EmptyState } from '../../components/EmptyState'
 import { FAB } from '../../components/FAB'
 import { PecaCard } from '../../components/PecaCard'
@@ -14,7 +15,8 @@ import {
   type Categoria,
   type Peca,
 } from '../../types'
-import { correspondePeca, tagsDisponiveis, temAlgumaTag } from './filtros'
+import { correspondePeca } from '../../lib/pecas'
+import { tagsDisponiveis, temAlgumaTag } from './filtros'
 import { PecaForm, type DadosPeca } from './PecaForm'
 
 type Vista = { tipo: 'lista' } | { tipo: 'form'; peca?: Peca }
@@ -137,14 +139,14 @@ export function PecasPage() {
           <div className="flex flex-col gap-3">
             <div className="sem-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5">
               <Chip
-                ativo={filtro === 'todas'}
+                selecionado={filtro === 'todas'}
                 onClick={() => setFiltro('todas')}
                 label="Todas"
               />
               {categoriasPresentes.map((c) => (
                 <Chip
                   key={c}
-                  ativo={filtro === c}
+                  selecionado={filtro === c}
                   onClick={() => setFiltro(c)}
                   label={CATEGORIA_LABELS[c]}
                 />
@@ -181,30 +183,5 @@ export function PecasPage() {
 
       <FAB onClick={() => setVista({ tipo: 'form' })} label="Adicionar peça" />
     </div>
-  )
-}
-
-function Chip({
-  ativo,
-  label,
-  onClick,
-}: {
-  ativo: boolean
-  label: string
-  onClick: () => void
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={ativo}
-      className={`micro shrink-0 border px-3.5 py-1.5 transition-colors ${
-        ativo
-          ? 'border-ink bg-ink text-bg'
-          : 'border-line-2 bg-bg text-ink-2 hover:border-line hover:text-ink'
-      }`}
-    >
-      {label}
-    </button>
   )
 }
