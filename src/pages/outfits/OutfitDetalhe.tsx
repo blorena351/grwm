@@ -1,7 +1,8 @@
 import { useState } from 'react'
+import { EtiquetaOcasiao } from '../../components/SeletorOcasiao'
 import { Simbolo } from '../../components/Simbolo'
 import { usePhotoUrl } from '../../services/photos'
-import { CATEGORIA_LABELS, type Outfit, type Peca } from '../../types'
+import { CATEGORIA_LABELS, OCASIOES, type Outfit, type Peca } from '../../types'
 import { nomeDaPeca, tagsDoOutfit } from './filtros'
 
 interface Props {
@@ -25,6 +26,8 @@ export function OutfitDetalhe({
   const url = usePhotoUrl(outfit.foto)
   const [aConfirmarApagar, setAConfirmarApagar] = useState(false)
   const tags = tagsDoOutfit(pecas)
+  // Pela ordem canónica, independentemente da ordem em que foram marcadas.
+  const ocasioes = OCASIOES.filter((o) => (outfit.ocasioes ?? []).includes(o))
 
   return (
     <div className="flex flex-col gap-6">
@@ -78,6 +81,19 @@ export function OutfitDetalhe({
 
       <div className="flex flex-col gap-3">
         <h1 className="titulo-pagina">{outfit.nome}</h1>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {ocasioes.length === 0 ? (
+            <span className="micro border border-line-2 px-2 py-1">
+              Todas as ocasiões
+            </span>
+          ) : (
+            ocasioes.map((ocasiao) => (
+              <EtiquetaOcasiao key={ocasiao} ocasiao={ocasiao} />
+            ))
+          )}
+        </div>
+
         {tags.length > 0 && (
           <div className="flex flex-wrap gap-2">
             {tags.map((tag) => (

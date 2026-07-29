@@ -46,6 +46,7 @@ const outfit = (over: Partial<Outfit> = {}): Outfit => ({
   nome: 'Sexta-feira',
   pecaIds: [],
   favorito: true,
+  ocasioes: ['formal'],
   createdAt: new Date('2026-07-21T10:00:00.000Z'),
   ...over,
 })
@@ -62,6 +63,8 @@ const viagem = (over: Partial<Viagem> = {}): Viagem => ({
 const checkin = (over: Partial<CheckIn> = {}): CheckIn => ({
   date: '2026-07-26',
   outfitId: null,
+  ocasiao: 'desporto',
+  criadoEm: new Date('2026-07-26T07:30:00.000Z'),
   sugeridos: [1],
   weather: {
     date: '2026-07-26',
@@ -192,6 +195,7 @@ describe('round-trip exportar → importar', () => {
     const outfitRestaurado = await db.outfits.get(outfitId)
     expect(outfitRestaurado?.pecaIds).toEqual([pecaId])
     expect(outfitRestaurado?.favorito).toBe(true)
+    expect(outfitRestaurado?.ocasioes).toEqual(['formal'])
     expect(await bytesDe(outfitRestaurado!.foto)).toEqual([...BYTES_FOTO])
 
     const viagemRestaurada = (await db.viagens.toArray())[0]
@@ -201,6 +205,32 @@ describe('round-trip exportar → importar', () => {
     const checkinRestaurado = (await db.checkins.toArray())[0]
     expect(checkinRestaurado.outfitId).toBe(outfitId)
     expect(checkinRestaurado.weather.tMax).toBe(20)
+    // Campos v3: a ocasião e o instante têm de sobreviver ao round-trip, e
+    // `criadoEm` volta como Date (em JSON era texto).
+    expect(checkinRestaurado.ocasiao).toBe('desporto')
+    expect(checkinRestaurado.criadoEm).toBeInstanceOf(Date)
+    expect(checkinRestaurado.criadoEm.toISOString()).toBe(
+      '2026-07-26T07:30:00.000Z',
+    )
+  })
+
+  it('guarda os vários check-ins do mesmo dia', async () => {
+    await db.checkins.add(
+      checkin({ ocasiao: 'desporto', criadoEm: new Date('2026-07-26T07:30:00.000Z') }),
+    )
+    await db.checkins.add(
+      checkin({ ocasiao: 'formal', criadoEm: new Date('2026-07-26T12:15:00.000Z') }),
+    )
+    const ficheiro = await exportarTudo()
+    await db.checkins.clear()
+
+    await importarTudo(ficheiro)
+    const restaurados = await db.checkins.toArray()
+    expect(restaurados).toHaveLength(2)
+    expect(restaurados.map((c) => c.ocasiao).sort()).toEqual([
+      'desporto',
+      'formal',
+    ])
   })
 
   it('substitui o que lá estava — não junta', async () => {
@@ -228,6 +258,54 @@ describe('round-trip exportar → importar', () => {
     const novoId = await db.pecas.add(peca({ nome: 'Comprada hoje' }))
     expect(await db.pecas.count()).toBe(2)
     expect((await db.pecas.get(novoId))?.nome).toBe('Comprada hoje')
+  })
+})
+
+// Um ficheiro exportado antes da v3 não tem `ocasioes` nem `criadoEm`. Tem de
+// continuar a ser restaurável: o Bruno guardou backups com o formato antigo.
+describe('ficheiro anterior à v3', () => {
+  it('dá os defaults da v3 aos outfits e check-ins que não os têm', async () => {
+    const ficheiroV2 = ficheiroJSON({
+      versao: VERSAO_BACKUP,
+      schemaDexie: 2,
+      exportadoEm: '2026-07-01T10:00:00.000Z',
+      dados: {
+        pecas: [],
+        outfits: [
+          {
+            id: 3,
+            foto: await blobParaDataUrl(foto()),
+            nome: 'Sexta-feira',
+            pecaIds: [],
+            favorito: false,
+            createdAt: '2026-07-21T10:00:00.000Z',
+          },
+        ],
+        viagens: [],
+        checkins: [
+          {
+            id: 9,
+            date: '2026-07-26',
+            outfitId: 3,
+            sugeridos: [3],
+            weather: checkin().weather,
+          },
+        ],
+      },
+    })
+
+    await importarTudo(ficheiroV2)
+
+    // Vazio = serve para todas as ocasiões (senão o outfit desaparecia).
+    expect((await db.outfits.get(3))?.ocasioes).toEqual([])
+
+    const restaurado = await db.checkins.get(9)
+    expect(restaurado?.criadoEm).toBeInstanceOf(Date)
+    // Meio-dia local do dia — o mesmo critério da migração do schema.
+    expect(restaurado?.criadoEm.getHours()).toBe(12)
+    expect(restaurado?.criadoEm.getDate()).toBe(26)
+    // A ocasião não se inventa: não sabemos qual era.
+    expect(restaurado?.ocasiao).toBeUndefined()
   })
 })
 

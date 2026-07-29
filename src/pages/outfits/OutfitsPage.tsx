@@ -1,15 +1,25 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { Chip } from '../../components/Chip'
 import { EmptyState } from '../../components/EmptyState'
 import { FAB } from '../../components/FAB'
 import { OutfitCard } from '../../components/OutfitCard'
 import { SearchInput } from '../../components/SearchInput'
+import { Simbolo } from '../../components/Simbolo'
 import { TagChips } from '../../components/TagChips'
 import { outfitsRepo, pecasRepo } from '../../db/repo'
+import { descreverOcasioes } from '../../lib/ocasioes'
 import { normalizar } from '../../lib/texto'
-import type { Outfit, Peca } from '../../types'
-import { correspondeOutfit, ordenarOutfits, tagsDoOutfit } from './filtros'
+import { OCASIAO_LABELS, OCASIOES, type Outfit, type Peca } from '../../types'
+import {
+  correspondeOutfit,
+  filtrarPorOcasiao,
+  ordenarOutfits,
+  semOcasiao,
+  tagsDoOutfit,
+  type FiltroOcasiao,
+} from './filtros'
 import { OutfitDetalhe } from './OutfitDetalhe'
 import { OutfitForm, type DadosOutfit } from './OutfitForm'
 
@@ -24,6 +34,8 @@ export function OutfitsPage() {
   const [vista, setVista] = useState<Vista>({ tipo: 'lista' })
   const [busca, setBusca] = useState('')
   const [tagsAtivas, setTagsAtivas] = useState<string[]>([])
+  const [filtroOcasiao, setFiltroOcasiao] = useState<FiltroOcasiao>(null)
+  const [avisoDispensado, setAvisoDispensado] = useState(false)
 
   const porId = new Map<number, Peca>(
     (pecas ?? [])
@@ -62,6 +74,11 @@ export function OutfitsPage() {
     setTagsAtivas((atuais) =>
       atuais.includes(tag) ? atuais.filter((t) => t !== tag) : [...atuais, tag],
     )
+  }
+
+  /** O filtro de ocasião é de escolha única: tocar no ativo limpa-o. */
+  function alternarFiltroOcasiao(filtro: Exclude<FiltroOcasiao, null>) {
+    setFiltroOcasiao((atual) => (atual === filtro ? null : filtro))
   }
 
   if (!outfits || !pecas) {
@@ -113,7 +130,7 @@ export function OutfitsPage() {
   ]
 
   const visiveis = ordenarOutfits(
-    outfits.filter((o) => {
+    filtrarPorOcasiao(outfits, filtroOcasiao).filter((o) => {
       const suas = pecasDo(o)
       if (!correspondeOutfit(o, suas, termo)) return false
       if (tagsAtivas.length === 0) return true
@@ -122,7 +139,13 @@ export function OutfitsPage() {
     }),
   )
 
-  const aFiltrar = termo !== '' || tagsAtivas.length > 0
+  const aFiltrar = termo !== '' || tagsAtivas.length > 0 || filtroOcasiao !== null
+  const porMarcar = outfits.filter(semOcasiao).length
+  // Filtrar por uma ocasião traz também os que não têm nenhuma marcada.
+  const semOcasiaoVisiveis =
+    filtroOcasiao !== null && filtroOcasiao !== 'por-marcar'
+      ? visiveis.filter(semOcasiao).length
+      : 0
 
   return (
     <div className="flex flex-col gap-6">
@@ -165,6 +188,35 @@ export function OutfitsPage() {
         />
       ) : (
         <>
+          {porMarcar > 0 && !avisoDispensado && (
+            <div className="flex items-center gap-3 border border-line-2 px-3 py-2.5">
+              <p className="min-w-0 flex-1 text-[12px] leading-4 text-ink-2">
+                <span className="font-medium tracking-[0.05em] text-ink uppercase">
+                  {porMarcar}{' '}
+                  {porMarcar === 1
+                    ? 'outfit sem ocasião'
+                    : 'outfits sem ocasião'}
+                </span>{' '}
+                — marca-os para receberes propostas mais certeiras.
+              </p>
+              <button
+                type="button"
+                onClick={() => setFiltroOcasiao('por-marcar')}
+                className="btn-discreto shrink-0"
+              >
+                Ver
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvisoDispensado(true)}
+                aria-label="Dispensar aviso"
+                className="flex h-7 w-7 shrink-0 items-center justify-center border border-line-2 text-ink-2 transition-colors hover:bg-ink hover:text-bg"
+              >
+                <Simbolo nome="close" className="text-[16px]" />
+              </button>
+            </div>
+          )}
+
           <SearchInput
             valor={busca}
             onChange={setBusca}
@@ -179,11 +231,43 @@ export function OutfitsPage() {
             />
           )}
 
+          <div className="flex flex-col gap-2">
+            <span className="micro">Ocasião</span>
+            <div className="flex flex-wrap gap-2">
+              {OCASIOES.map((ocasiao) => (
+                <Chip
+                  key={ocasiao}
+                  label={OCASIAO_LABELS[ocasiao]}
+                  selecionado={filtroOcasiao === ocasiao}
+                  onClick={() => alternarFiltroOcasiao(ocasiao)}
+                />
+              ))}
+              {(porMarcar > 0 || filtroOcasiao === 'por-marcar') && (
+                <Chip
+                  label={`Por marcar · ${porMarcar}`}
+                  selecionado={filtroOcasiao === 'por-marcar'}
+                  onClick={() => alternarFiltroOcasiao('por-marcar')}
+                />
+              )}
+            </div>
+            {semOcasiaoVisiveis > 0 && (
+              <p className="text-[12px] leading-4 text-ink-2">
+                Inclui {semOcasiaoVisiveis}{' '}
+                {semOcasiaoVisiveis === 1
+                  ? 'outfit sem ocasião marcada, que serve'
+                  : 'outfits sem ocasião marcada, que servem'}{' '}
+                para todas.
+              </p>
+            )}
+          </div>
+
           {visiveis.length === 0 ? (
             <p className="py-8 text-center text-[13px] text-ink-2">
-              {aFiltrar
-                ? 'Nenhum outfit corresponde a esta pesquisa.'
-                : 'Nenhum outfit para mostrar.'}
+              {filtroOcasiao === 'por-marcar'
+                ? 'Já não há outfits por marcar.'
+                : aFiltrar
+                  ? 'Nenhum outfit corresponde a esta pesquisa.'
+                  : 'Nenhum outfit para mostrar.'}
             </p>
           ) : (
             <ul className="grid grid-cols-2 gap-4 md:grid-cols-4">
@@ -197,6 +281,11 @@ export function OutfitsPage() {
                         setVista({ tipo: 'detalhe', id: o.id })
                     }}
                     onToggleFavorito={alternarFavorito}
+                    acoes={
+                      <span className="micro min-w-0 truncate">
+                        {descreverOcasioes(outfit.ocasioes ?? [])}
+                      </span>
+                    }
                   />
                 </li>
               ))}

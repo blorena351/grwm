@@ -45,6 +45,7 @@ function outfit(id: number, pecaIds: number[]): Outfit {
     nome: `outfit ${id}`,
     pecaIds,
     favorito: false,
+    ocasioes: [],
     createdAt: new Date(0),
   }
 }
@@ -68,7 +69,7 @@ const comMedia = (media: number, over: Partial<DailyWeather> = {}) =>
   weather({ apparentMin: media, apparentMax: media, ...over })
 
 function checkin(date: string, outfitId: number | null, sugeridos: number[] = []): CheckIn {
-  return { date, outfitId, sugeridos, weather: weather({ date }) }
+  return { date, outfitId, sugeridos, criadoEm: new Date(`${date}T12:00:00`), weather: weather({ date }) }
 }
 
 // Catálogo: 1 camisola w3, 2 calças w3, 3 casaco w5, 4 sapatos w1,

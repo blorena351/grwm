@@ -8,15 +8,20 @@
  *
  * Formato (ver ARCHITECTURE.md → "Cópia de segurança"):
  *
- *     { versao: 1, schemaDexie: 2, exportadoEm: ISO, dados: { pecas, outfits,
+ *     { versao: 1, schemaDexie: 3, exportadoEm: ISO, dados: { pecas, outfits,
  *       viagens, checkins } }
  *
  * As fotos são Blobs; em JSON viajam como data URL base64. As datas viajam
  * como ISO e voltam a ser `Date` no restauro.
  *
+ * O formato do ficheiro continua na versão 1: os campos da v3 (`ocasioes`,
+ * `criadoEm`) são acrescentos, e um ficheiro exportado antes deles ainda serve
+ * — no restauro ganham os mesmos defaults da migração do schema.
+ *
  * Restaurar **substitui** — não junta. Ver ARCHITECTURE.md para o porquê.
  */
 import { db } from '../db/schema'
+import { meioDiaLocal } from './datas'
 import type { CheckIn, Outfit, Peca, Viagem } from '../types'
 
 /** Versão do formato do ficheiro (não confundir com a versão do schema
@@ -49,11 +54,15 @@ type PecaJSON = Omit<Peca, 'foto' | 'createdAt'> & {
   foto: string
   createdAt: string
 }
-type OutfitJSON = Omit<Outfit, 'foto' | 'createdAt'> & {
+type OutfitJSON = Omit<Outfit, 'foto' | 'createdAt' | 'ocasioes'> & {
   foto: string
   createdAt: string
+  ocasioes?: Outfit['ocasioes'] // ausente nos ficheiros anteriores à v3
 }
 type ViagemJSON = Omit<Viagem, 'createdAt'> & { createdAt: string }
+type CheckInJSON = Omit<CheckIn, 'criadoEm'> & {
+  criadoEm?: string // ausente nos ficheiros anteriores à v3
+}
 
 export interface Backup {
   versao: number
@@ -63,7 +72,7 @@ export interface Backup {
     pecas: PecaJSON[]
     outfits: OutfitJSON[]
     viagens: ViagemJSON[]
-    checkins: CheckIn[]
+    checkins: CheckInJSON[]
   }
 }
 
@@ -145,7 +154,10 @@ export async function exportarTudo(): Promise<Blob> {
         ...viagem,
         createdAt: paraISO(viagem.createdAt),
       })),
-      checkins,
+      checkins: checkins.map((checkin) => ({
+        ...checkin,
+        criadoEm: paraISO(checkin.criadoEm ?? meioDiaLocal(checkin.date)),
+      })),
     },
   }
 
@@ -271,12 +283,22 @@ export async function importarTudo(ficheiro: Blob): Promise<ResumoBackup> {
     ...outfit,
     foto: dataUrlParaBlob(outfit.foto),
     createdAt: paraData(outfit.createdAt),
+    // Ficheiro anterior à v3: sem ocasiões marcadas — e vazio quer dizer
+    // "serve para todas", que é como estes outfits sempre se comportaram.
+    ocasioes: outfit.ocasioes ?? [],
   }))
   const viagens: Viagem[] = backup.dados.viagens.map((viagem) => ({
     ...viagem,
     createdAt: paraData(viagem.createdAt),
   }))
-  const checkins = backup.dados.checkins
+  // Sem `criadoEm` (ficheiro anterior à v3) vale o meio-dia local da data, o
+  // mesmo critério da migração do schema.
+  const checkins: CheckIn[] = backup.dados.checkins.map((checkin) => ({
+    ...checkin,
+    // `String(...)`: num ficheiro corrompido a data pode não ser texto, e o
+    // erro tem de sair como ErroBackup (em português) e não como TypeError.
+    criadoEm: paraData(checkin.criadoEm ?? meioDiaLocal(String(checkin.date))),
+  }))
 
   try {
     await db.transaction(

@@ -1,5 +1,11 @@
+import { outfitsParaOcasiao } from '../../lib/ocasioes'
 import { normalizar } from '../../lib/texto'
-import { CATEGORIA_LABELS, type Outfit, type Peca } from '../../types'
+import {
+  CATEGORIA_LABELS,
+  type Ocasiao,
+  type Outfit,
+  type Peca,
+} from '../../types'
 
 /** Como a peça se chama na UI: o nome, ou o rótulo da categoria. */
 export function nomeDaPeca(peca: Peca): string {
@@ -23,6 +29,31 @@ export function correspondeOutfit(
 /** Tags do outfit = união das tags das suas peças, sem repetir. */
 export function tagsDoOutfit(pecas: Peca[]): string[] {
   return [...new Set(pecas.flatMap((p) => p.tags))]
+}
+
+/** Outfit por marcar: não tem nenhuma ocasião: serve para todas. */
+export function semOcasiao(outfit: Outfit): boolean {
+  return (outfit.ocasioes ?? []).length === 0
+}
+
+/**
+ * Filtro de ocasião do catálogo: uma ocasião, os que estão `'por-marcar'`,
+ * ou `null` (sem filtro).
+ */
+export type FiltroOcasiao = Ocasiao | 'por-marcar' | null
+
+/**
+ * Filtrar por uma ocasião inclui os outfits sem ocasião marcada — é a regra
+ * do `serveParaOcasiao`: vazio serve para todas. A lista avisa quantos são,
+ * para a contagem não enganar.
+ */
+export function filtrarPorOcasiao(
+  outfits: Outfit[],
+  filtro: FiltroOcasiao,
+): Outfit[] {
+  if (filtro === null) return outfits
+  if (filtro === 'por-marcar') return outfits.filter(semOcasiao)
+  return outfitsParaOcasiao(outfits, filtro)
 }
 
 /**

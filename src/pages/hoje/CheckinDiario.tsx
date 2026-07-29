@@ -2,10 +2,16 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { EmptyState } from '../../components/EmptyState'
+import {
+  EtiquetaOcasiao,
+  SeletorOcasiao,
+} from '../../components/SeletorOcasiao'
 import { Simbolo } from '../../components/Simbolo'
 import { checkinsRepo, outfitsRepo, pecasRepo } from '../../db/repo'
-import { outfitWarmth, pecasDoOutfit, suggestDaily } from '../../engine/suggest'
-import type { Outfit } from '../../types'
+import { pecasDoOutfit, suggestDaily } from '../../engine/suggest'
+import { outfitsParaOcasiao } from '../../lib/ocasioes'
+import { OCASIAO_LABELS, type Ocasiao, type Outfit } from '../../types'
+import { JaVestisteHoje } from './JaVestisteHoje'
 import { LocalPicker } from './LocalPicker'
 import { porqueEsteOutfit } from './motivo'
 import { OutfitDestaque } from './OutfitDestaque'
@@ -33,20 +39,32 @@ interface Props {
   onTentarLocalizacao: () => void
 }
 
+/**
+ * Check-in do dia (v3): a página **não propõe nada até saber para que é**.
+ * Meteorologia → o que já foi vestido hoje → seletor de ocasião → proposta
+ * filtrada por essa ocasião. Vestir grava um check-in novo e devolve o
+ * utilizador ao seletor, porque quem se veste de manhã para o desporto
+ * volta a vestir-se ao almoço.
+ */
 export function CheckinDiario({ hoje, onTentarLocalizacao }: Props) {
   const tempo = useTempoHoje(hoje)
   const outfits = useLiveQuery(() => outfitsRepo.getAll(), [])
   const pecas = useLiveQuery(() => pecasRepo.getAll(), [])
-  const checkin = useLiveQuery(() => checkinsRepo.getByDate(hoje), [hoje])
+  // Vários check-ins por dia (v3): a lista de hoje, por ordem cronológica.
+  const checkinsHoje = useLiveQuery(() => checkinsRepo.getByDate(hoje), [hoje])
   const historico = useLiveQuery(() => checkinsRepo.getAll(), [])
 
+  /** `null` = ainda não sabemos para que é; é o seletor que está no ecrã. */
+  const [ocasiao, setOcasiao] = useState<Ocasiao | null>(null)
   const [indice, setIndice] = useState(0)
-  const [aTrocar, setATrocar] = useState(false)
   const [aGravar, setAGravar] = useState(false)
   const [aDefinirLocal, setADefinirLocal] = useState(false)
 
-  // Sem rede, o snapshot guardado no check-in ainda serve para mostrar o dia.
-  const weather = tempo.weather ?? checkin?.weather ?? null
+  const registos = checkinsHoje ?? []
+
+  // Sem rede, o snapshot guardado no último check-in ainda serve para mostrar
+  // o dia.
+  const weather = tempo.weather ?? registos.at(-1)?.weather ?? null
 
   // Nota sob a previsão: nunca mostrar meteorologia antiga sem o dizer.
   const notaTempo =
@@ -54,63 +72,66 @@ export function CheckinDiario({ hoje, onTentarLocalizacao }: Props) {
       ? 'Sem previsão nova — a mostrar a que ficou guardada no check-in.'
       : tempo.erro
 
+  // A ocasião nunca entra no motor: filtra o catálogo *antes* da chamada
+  // (ver ARCHITECTURE.md → v3). Outfits sem ocasiões marcadas servem para
+  // todas — é o que `outfitsParaOcasiao` garante.
+  const elegiveis = useMemo(
+    () => (ocasiao && outfits ? outfitsParaOcasiao(outfits, ocasiao) : []),
+    [outfits, ocasiao],
+  )
+
+  // O histórico vai inteiro, incluindo os check-ins de hoje: a janela de
+  // recência do motor são as últimas 3 vezes que o utilizador se vestiu, e o
+  // que foi vestido de manhã não deve encabeçar a proposta da tarde.
   const ranking = useMemo(() => {
-    if (!weather || !outfits || !pecas) return []
-    // O check-in de hoje fica fora da recência: senão, cada "Outra sugestão"
-    // penalizava as propostas que ele próprio acabou de registar.
-    const anteriores = (historico ?? []).filter((c) => c.date !== hoje)
-    return suggestDaily(outfits, pecas, weather, anteriores)
-  }, [weather, outfits, pecas, historico, hoje])
+    if (!weather || !pecas || elegiveis.length === 0) return []
+    return suggestDaily(elegiveis, pecas, weather, historico ?? [])
+  }, [weather, pecas, elegiveis, historico])
 
-  const aceite =
-    checkin?.outfitId != null
-      ? outfits?.find((o) => o.id === checkin.outfitId)
-      : undefined
+  const pos = Math.min(indice, Math.max(ranking.length - 1, 0))
+  const proposta = ranking[pos]
+  const temMais = pos < ranking.length - 1
 
-  // A trocar de outfit, o que já está vestido sai das alternativas.
-  const propostas =
-    aTrocar && aceite
-      ? ranking.filter((s) => s.outfit.id !== aceite.id)
-      : ranking
-
-  const pos = Math.min(indice, Math.max(propostas.length - 1, 0))
-  const proposta = propostas[pos]
-  const temMais = pos < propostas.length - 1
-
-  const sugeridos = useMemo(() => {
-    const propostos = propostas
-      .slice(0, pos + 1)
-      .map((s) => s.outfit.id)
-      .filter((id): id is number => id !== undefined)
-    return [...new Set([...(checkin?.sugeridos ?? []), ...propostos])]
-  }, [propostas, pos, checkin])
+  /** Tudo o que foi mostrado até chegar a esta proposta. */
+  const sugeridos = useMemo(
+    () =>
+      ranking
+        .slice(0, pos + 1)
+        .map((s) => s.outfit.id)
+        .filter((id): id is number => id !== undefined),
+    [ranking, pos],
+  )
 
   async function vestir(outfit: Outfit) {
-    if (!weather || outfit.id === undefined) return
+    if (!weather || outfit.id === undefined || ocasiao === null) return
     setAGravar(true)
     try {
-      await checkinsRepo.upsert({
+      await checkinsRepo.adicionar({
         date: hoje,
         outfitId: outfit.id,
+        ocasiao,
         sugeridos,
         weather,
       })
-      setATrocar(false)
-      setIndice(0)
+      // Vestir não é um estado terminal: volta-se ao seletor para se poder
+      // escolher outra ocasião e vestir outra vez no mesmo dia.
+      voltarAoSeletor()
     } finally {
       setAGravar(false)
     }
   }
 
-  function abrirSugestoes() {
+  function escolherOcasiao(escolhida: Ocasiao) {
+    setOcasiao(escolhida)
     setIndice(0)
-    setATrocar(true)
+  }
+
+  function voltarAoSeletor() {
+    setOcasiao(null)
+    setIndice(0)
   }
 
   const catalogoPronto = outfits !== undefined && pecas !== undefined
-  const mostrarAceite = aceite !== undefined && !aTrocar
-  const pecasAceite =
-    aceite && pecas ? pecasDoOutfit(aceite, pecas) : []
 
   return (
     <div className="flex flex-col gap-7">
@@ -193,7 +214,21 @@ export function CheckinDiario({ hoje, onTentarLocalizacao }: Props) {
         />
       )}
 
-      {/* ── Outfit do dia ──────────────────────────────────────── */}
+      {/* ── Já vestiste hoje ───────────────────────────────────── */}
+      {outfits !== undefined && registos.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className={TITULO_SECAO}>Já vestiste hoje</h2>
+          <JaVestisteHoje
+            checkins={registos}
+            outfits={outfits}
+            onRemover={(id) => {
+              void checkinsRepo.remover(id)
+            }}
+          />
+        </section>
+      )}
+
+      {/* ── Ocasião → proposta ─────────────────────────────────── */}
       {!catalogoPronto ? null : outfits.length === 0 ? (
         <EmptyState
           simbolo="style"
@@ -206,45 +241,53 @@ export function CheckinDiario({ hoje, onTentarLocalizacao }: Props) {
             </Link>
           }
         />
-      ) : mostrarAceite ? (
+      ) : !weather ? null : ocasiao === null ? (
         <section className="flex flex-col gap-3">
-          <h2 className={TITULO_SECAO}>Hoje vestes</h2>
-          <OutfitDestaque
-            outfit={aceite}
-            pecas={pecasAceite}
-            badge="Escolhido"
-            porque={
-              weather
-                ? porqueEsteOutfit(
-                    outfitWarmth(pecasAceite),
-                    weather,
-                    pecasAceite,
-                  )
-                : undefined
-            }
-            acoes={
+          <h2 className={TITULO_SECAO}>O que vais fazer?</h2>
+          <SeletorOcasiao onEscolher={escolherOcasiao} />
+        </section>
+      ) : elegiveis.length === 0 ? (
+        <EmptyState
+          simbolo="style"
+          icone={OCASIAO_LABELS[ocasiao]}
+          mensagem={`Nenhum outfit está marcado como ${OCASIAO_LABELS[ocasiao]}`}
+          detalhe="Marca esta ocasião nos outfits que servem para ela — ou escolhe outra. Não te proponho um outfit de outra ocasião sem to dizer."
+          acao={
+            <div className="flex flex-col items-center gap-3">
+              <Link to="/outfits" className={BOTAO_ACAO}>
+                Ir para Outfits
+              </Link>
               <button
                 type="button"
-                onClick={abrirSugestoes}
-                className={BOTAO_SECUNDARIO}
+                onClick={voltarAoSeletor}
+                className={BOTAO_DISCRETO}
               >
-                <Simbolo nome="shuffle" className="text-[18px]" />
-                Trocar de outfit
+                Escolher outra ocasião
               </button>
-            }
-          />
-        </section>
-      ) : !weather ? null : proposta ? (
+            </div>
+          }
+        />
+      ) : proposta ? (
         <section className="flex flex-col gap-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <h2 className={TITULO_SECAO}>
-              {aTrocar ? 'Escolhe outro' : 'Proposta para hoje'}
-            </h2>
-            {propostas.length > 1 && (
+          <div className="flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={voltarAoSeletor}
+              className="btn-discreto inline-flex items-center gap-1"
+            >
+              <Simbolo nome="arrow_back" className="text-[14px]" />
+              Mudar ocasião
+            </button>
+            {ranking.length > 1 && (
               <span className="micro">
-                {pos + 1} / {propostas.length}
+                {pos + 1} / {ranking.length}
               </span>
             )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className={TITULO_SECAO}>Proposta para</h2>
+            <EtiquetaOcasiao ocasiao={ocasiao} />
           </div>
 
           <OutfitDestaque
@@ -279,44 +322,8 @@ export function CheckinDiario({ hoje, onTentarLocalizacao }: Props) {
               </>
             }
           />
-
-          {aTrocar && (
-            <button
-              type="button"
-              onClick={() => {
-                setATrocar(false)
-                setIndice(0)
-              }}
-              className={BOTAO_DISCRETO}
-            >
-              Manter o que já escolhi
-            </button>
-          )}
         </section>
-      ) : (
-        <EmptyState
-          simbolo="style"
-          icone="Catálogo"
-          mensagem="Não há outra alternativa no catálogo"
-          detalhe="Só tens este outfit disponível. Cria mais para teres por onde escolher."
-          acao={
-            <div className="flex flex-col items-center gap-3">
-              <Link to="/outfits" className={BOTAO_ACAO}>
-                Ir para Outfits
-              </Link>
-              {aTrocar && (
-                <button
-                  type="button"
-                  onClick={() => setATrocar(false)}
-                  className={BOTAO_DISCRETO}
-                >
-                  Manter o que já escolhi
-                </button>
-              )}
-            </div>
-          }
-        />
-      )}
+      ) : null}
     </div>
   )
 }

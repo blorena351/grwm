@@ -1,11 +1,12 @@
 import type { UpdateSpec } from 'dexie'
 import { db } from './schema'
-import type { CheckIn, ItemMala, Outfit, Peca, Viagem } from '../types'
+import { meioDiaLocal } from '../lib/datas'
+import type { CheckIn, ItemMala, Ocasiao, Outfit, Peca, Viagem } from '../types'
 
 // CRUD simples por entidade. `getAll` devolve sempre por ordem cronológica
 // inversa (mais recente primeiro), que é a ordem que as páginas mostram.
-// Os campos v2 com default (`tags`, `favorito`) são opcionais no `add`: o
-// default é aplicado aqui, num só sítio.
+// Os campos com default (`tags`, `favorito`, `ocasioes`, `criadoEm`) são
+// opcionais em quem insere: o default é aplicado aqui, num só sítio.
 
 export const pecasRepo = {
   add: (peca: Omit<Peca, 'id' | 'tags'> & { tags?: string[] }) =>
@@ -18,8 +19,17 @@ export const pecasRepo = {
 }
 
 export const outfitsRepo = {
-  add: (outfit: Omit<Outfit, 'id' | 'favorito'> & { favorito?: boolean }) =>
-    db.outfits.add({ ...outfit, favorito: outfit.favorito ?? false } as Outfit),
+  add: (
+    outfit: Omit<Outfit, 'id' | 'favorito' | 'ocasioes'> & {
+      favorito?: boolean
+      ocasioes?: Ocasiao[]
+    },
+  ) =>
+    db.outfits.add({
+      ...outfit,
+      favorito: outfit.favorito ?? false,
+      ocasioes: outfit.ocasioes ?? [],
+    } as Outfit),
   update: (id: number, changes: Partial<Outfit>) =>
     db.outfits.update(id, changes as UpdateSpec<Outfit>),
   delete: (id: number) => db.outfits.delete(id),
@@ -50,26 +60,41 @@ export const viagensRepo = {
     db.viagens.update(id, { mala }),
 }
 
+/**
+ * Instante de um check-in. `criadoEm` existe em tudo o que passou pela
+ * migração v3, mas um restauro de um backup antigo pode trazer registos sem
+ * ele — aí vale o meio-dia da data, para o check-in não desaparecer da
+ * ordenação.
+ */
+const instante = (c: CheckIn): number =>
+  c.criadoEm instanceof Date ? c.criadoEm.getTime() : meioDiaLocal(c.date).getTime()
+
+// Vários check-ins por dia (v3): a chave de ordenação é `criadoEm`, não a
+// data. A ordenação é feita em memória (e não com `orderBy`) porque o Dexie
+// deixa de fora os registos sem a chave indexada — e perder um check-in do
+// histórico é pior do que ordená-los todos em JS: são poucos.
 export const checkinsRepo = {
-  add: (checkin: Omit<CheckIn, 'id'>) => db.checkins.add(checkin as CheckIn),
+  /** Insere sempre um check-in novo — nunca substitui o do mesmo dia. */
+  adicionar: (
+    checkin: Omit<CheckIn, 'id' | 'criadoEm'> & { criadoEm?: Date },
+  ) =>
+    db.checkins.add({
+      ...checkin,
+      criadoEm: checkin.criadoEm ?? new Date(),
+    } as CheckIn),
+  remover: (id: number) => db.checkins.delete(id),
   update: (id: number, changes: Partial<CheckIn>) =>
     db.checkins.update(id, changes as UpdateSpec<CheckIn>),
-  delete: (id: number) => db.checkins.delete(id),
-  getAll: () => db.checkins.orderBy('date').reverse().toArray(),
   getById: (id: number) => db.checkins.get(id),
-  getByDate: (date: string) => db.checkins.where('date').equals(date).first(),
 
-  /** Cria ou substitui o check-in de um dia (`date` é único). */
-  upsert: (checkin: Omit<CheckIn, 'id'>): Promise<number> =>
-    db.transaction('rw', db.checkins, async () => {
-      const existente = await db.checkins
-        .where('date')
-        .equals(checkin.date)
-        .first()
-      if (existente?.id !== undefined) {
-        await db.checkins.update(existente.id, checkin as UpdateSpec<CheckIn>)
-        return existente.id
-      }
-      return db.checkins.add(checkin as CheckIn)
-    }),
+  /** Histórico do mais recente para o mais antigo (o motor conta com isso). */
+  getAll: async (): Promise<CheckIn[]> =>
+    (await db.checkins.toArray()).sort((a, b) => instante(b) - instante(a)),
+
+  /** Todos os check-ins de um dia, por ordem cronológica (o primeiro que
+      vestiu primeiro). */
+  getByDate: async (date: string): Promise<CheckIn[]> =>
+    (await db.checkins.where('date').equals(date).toArray()).sort(
+      (a, b) => instante(a) - instante(b),
+    ),
 }

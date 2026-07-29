@@ -38,12 +38,15 @@ interface Peca {
   createdAt: Date;
 }
 
+type Ocasiao = "casual" | "desporto" | "evento" | "formal";  // v3
+
 interface Outfit {
   id?: number;
   foto: Blob;
   nome: string;
   pecaIds: number[];          // ligação ao catálogo de peças
   favorito: boolean;          // v2 — ordena primeiro no catálogo; NÃO afeta o motor
+  ocasioes: Ocasiao[];        // v3 — default []; VAZIO = serve para qualquer ocasião
   createdAt: Date;
 }
 
@@ -58,9 +61,11 @@ interface Viagem {
 
 interface CheckIn {
   id?: number;
-  date: string;               // YYYY-MM-DD, único
+  date: string;               // YYYY-MM-DD — v3: JÁ NÃO É ÚNICO (vários por dia)
   outfitId: number | null;    // outfit aceite
-  sugeridos: number[];        // ids propostos nesse dia
+  ocasiao?: Ocasiao;          // v3 — ocasião escolhida; ausente nos check-ins v2
+  criadoEm: Date;             // v3 — ordena os vários check-ins do mesmo dia
+  sugeridos: number[];        // ids propostos nessa escolha
   weather: DailyWeather;      // snapshot do dia
 }
 
@@ -74,7 +79,18 @@ interface DailyWeather {
 }
 ```
 
-Tabelas Dexie: `pecas`, `outfits`, `viagens`, `checkins` (índice único em `date`). Schema **version(2)** com upgrade: os campos v2 (`nome`, `tags`, `favorito`, `mala`) entram com defaults sem perder dados existentes.
+Tabelas Dexie: `pecas`, `outfits`, `viagens`, `checkins`. Schema **version(2)**: campos `nome`, `tags`, `favorito`, `mala` com defaults. Schema **version(3)**: ocasiões.
+
+### v3 — Ocasiões e vários check-ins por dia
+
+O utilizador veste-se mais do que uma vez por dia (desporto de manhã, formal ao almoço). Isso obriga a duas mudanças:
+
+1. **`checkins.date` deixa de ser índice único.** Passam a existir N check-ins por dia, ordenados por `criadoEm`. Migração: os check-ins existentes ganham `criadoEm` derivado da data (meio-dia local) e ficam **sem** `ocasiao` — não sabemos qual era, e inventar seria mentir sobre o histórico.
+2. **`Outfit.ocasioes: Ocasiao[]`**, default `[]`. **Vazio significa "serve para qualquer ocasião"**, não "não serve para nenhuma" — sem isto, os outfits criados antes da v3 desapareciam de todas as sugestões.
+
+**O motor de sugestão não muda.** A filtragem por ocasião acontece *antes* da chamada: `outfitsParaOcasiao(outfits, ocasiao)` (função pura em `src/lib/ocasioes.ts`) reduz o catálogo, e `suggestDaily` recebe já só os elegíveis. Assim as 38 provas do motor continuam válidas e a ocasião não contamina o cálculo de warmth/chuva/recência.
+
+**Recência com vários check-ins por dia**: a janela do motor continua a ser de 3 check-ins — que agora significa "as últimas 3 vezes que te vestiste" em vez de "os últimos 3 dias". É o comportamento desejado: se vestiste um outfit de manhã, não deve ser a primeira sugestão à tarde.
 
 ## Motor de sugestão (`src/engine/suggest.ts` — funções puras)
 

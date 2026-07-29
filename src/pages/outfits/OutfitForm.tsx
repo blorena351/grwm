@@ -1,6 +1,13 @@
 import { useState } from 'react'
+import { Chip } from '../../components/Chip'
 import { PhotoInput } from '../../components/PhotoInput'
-import type { Outfit, Peca } from '../../types'
+import {
+  OCASIAO_LABELS,
+  OCASIOES,
+  type Ocasiao,
+  type Outfit,
+  type Peca,
+} from '../../types'
 import { PecaPicker } from './PecaPicker'
 
 // Type alias (e não interface) para o TypeScript lhe inferir index signature
@@ -9,6 +16,7 @@ export type DadosOutfit = {
   foto: Blob
   nome: string
   pecaIds: number[]
+  ocasioes: Ocasiao[]
 }
 
 interface Props {
@@ -26,6 +34,7 @@ export function OutfitForm({ outfit, pecas, onGuardar, onCancelar }: Props) {
   const [foto, setFoto] = useState<Blob | null>(outfit?.foto ?? null)
   const [nome, setNome] = useState(outfit?.nome ?? '')
   const [pecaIds, setPecaIds] = useState<number[]>(outfit?.pecaIds ?? [])
+  const [ocasioes, setOcasioes] = useState<Ocasiao[]>(outfit?.ocasioes ?? [])
 
   const podeGuardar = Boolean(foto) && nome.trim() !== '' && pecaIds.length > 0
 
@@ -35,10 +44,24 @@ export function OutfitForm({ outfit, pecas, onGuardar, onCancelar }: Props) {
     )
   }
 
+  function alternarOcasiao(ocasiao: Ocasiao) {
+    setOcasioes((atuais) =>
+      atuais.includes(ocasiao)
+        ? atuais.filter((o) => o !== ocasiao)
+        : [...atuais, ocasiao],
+    )
+  }
+
   function submeter(e: React.FormEvent) {
     e.preventDefault()
     if (!foto || !podeGuardar) return
-    onGuardar({ foto, nome: nome.trim(), pecaIds })
+    // Guarda pela ordem canónica das ocasiões, não pela ordem dos toques.
+    onGuardar({
+      foto,
+      nome: nome.trim(),
+      pecaIds,
+      ocasioes: OCASIOES.filter((o) => ocasioes.includes(o)),
+    })
   }
 
   return (
@@ -67,6 +90,26 @@ export function OutfitForm({ outfit, pecas, onGuardar, onCancelar }: Props) {
           className="campo"
         />
       </label>
+
+      <fieldset className="flex flex-col gap-2">
+        <legend className="micro mb-2">Ocasiões</legend>
+        <div className="flex flex-wrap gap-2">
+          {OCASIOES.map((ocasiao) => (
+            <Chip
+              key={ocasiao}
+              label={OCASIAO_LABELS[ocasiao]}
+              selecionado={ocasioes.includes(ocasiao)}
+              onClick={() => alternarOcasiao(ocasiao)}
+            />
+          ))}
+        </div>
+        {/* Deixar vazio é uma escolha legítima, não um erro por corrigir. */}
+        <p className="text-[12px] leading-4 text-ink-2">
+          {ocasioes.length === 0
+            ? 'Sem ocasião marcada, este outfit é sugerido para todas.'
+            : 'Este outfit só é sugerido para as ocasiões marcadas.'}
+        </p>
+      </fieldset>
 
       <PecaPicker
         pecas={pecas}

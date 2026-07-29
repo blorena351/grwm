@@ -1,3 +1,4 @@
+import { meioDiaLocal } from '../lib/datas'
 import type { Categoria, CheckIn, DailyWeather, Outfit, Peca } from '../types'
 
 // Motor de sugestão — funções puras, sem I/O. Ver ARCHITECTURE.md.
@@ -188,7 +189,16 @@ export function suggestTrip(
 
     const id = melhor?.outfit.id
     if (id !== undefined) {
-      escolhas.push({ date: w.date, outfitId: id, sugeridos: [], weather: w })
+      // `criadoEm` só existe para o check-in ser um CheckIn completo: estas
+      // escolhas nunca saem daqui (não são gravadas). Meio-dia local do dia,
+      // como na migração v3.
+      escolhas.push({
+        date: w.date,
+        outfitId: id,
+        criadoEm: meioDiaLocal(w.date),
+        sugeridos: [],
+        weather: w,
+      })
     }
   }
 

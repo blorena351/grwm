@@ -30,12 +30,17 @@ export interface Peca {
   createdAt: Date
 }
 
+/** Para que serve o outfit. O utilizador veste-se mais do que uma vez por dia
+    (desporto de manhã, formal ao almoço) — ver ARCHITECTURE.md → v3. */
+export type Ocasiao = 'casual' | 'desporto' | 'evento' | 'formal'
+
 export interface Outfit {
   id?: number
   foto: Blob
   nome: string
   pecaIds: number[] // ligação ao catálogo de peças
   favorito: boolean // ordena primeiro no catálogo; NÃO afeta o motor
+  ocasioes: Ocasiao[] // default []; VAZIO = serve para qualquer ocasião
   createdAt: Date
 }
 
@@ -74,9 +79,11 @@ export interface DailyWeather {
 
 export interface CheckIn {
   id?: number
-  date: string // YYYY-MM-DD, único
+  date: string // YYYY-MM-DD — vários check-ins podem partilhar o mesmo dia
   outfitId: number | null // outfit aceite
-  sugeridos: number[] // ids propostos nesse dia
+  ocasiao?: Ocasiao // ausente nos check-ins anteriores à v3
+  criadoEm: Date // ordena os vários check-ins do mesmo dia
+  sugeridos: number[] // ids propostos nessa escolha
   weather: DailyWeather // snapshot do dia
 }
 
@@ -96,6 +103,16 @@ export const CATEGORIA_LABELS: Record<Categoria, string> = {
 }
 
 export const CATEGORIAS = Object.keys(CATEGORIA_LABELS) as Categoria[]
+
+/** Rótulos em Português de Portugal para as ocasiões. */
+export const OCASIAO_LABELS: Record<Ocasiao, string> = {
+  casual: 'Casual',
+  desporto: 'Desporto',
+  evento: 'Evento',
+  formal: 'Formal',
+}
+
+export const OCASIOES = Object.keys(OCASIAO_LABELS) as Ocasiao[]
 
 /** Tags de estilo & ocasião sugeridas. O utilizador pode acrescentar as
     suas — `Peca.tags` é texto livre. */

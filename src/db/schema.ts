@@ -1,4 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
+import { meioDiaLocal } from '../lib/datas'
 import type { CheckIn, Outfit, Peca, Viagem } from '../types'
 
 export class GrwmDB extends Dexie {
@@ -38,6 +39,40 @@ export class GrwmDB extends Dexie {
             if (typeof outfit.favorito !== 'boolean') outfit.favorito = false
           })
         // `Viagem.mala` é opcional: ausente = ainda sem checklist montada.
+      })
+
+    // v3: ocasiões e vários check-ins por dia.
+    //
+    // `&date` (único) sai: o utilizador veste-se mais do que uma vez por dia.
+    // Redeclarar a tabela sem o `&` faz o Dexie apagar e recriar o índice —
+    // os registos ficam intactos, só a restrição desaparece. `criadoEm` entra
+    // como índice porque é a nova ordem natural dos check-ins.
+    //
+    // `outfits` NÃO ganha `*ocasioes`: a filtragem é `outfitsParaOcasiao`
+    // (src/lib/ocasioes.ts), e a regra "array vazio = serve para todas" não é
+    // exprimível num índice multiEntry — arrays vazios não têm entradas nele.
+    this.version(3)
+      .stores({
+        checkins: '++id, date, outfitId, criadoEm',
+      })
+      .upgrade(async (tx) => {
+        await tx
+          .table('outfits')
+          .toCollection()
+          .modify((outfit: Partial<Outfit>) => {
+            if (!Array.isArray(outfit.ocasioes)) outfit.ocasioes = []
+          })
+        await tx
+          .table('checkins')
+          .toCollection()
+          .modify((checkin: Partial<CheckIn>) => {
+            // A hora real perdeu-se (nunca foi guardada): meio-dia local é o
+            // instante honesto. `ocasiao` fica ausente de propósito — não
+            // sabemos qual era e inventá-la seria mentir sobre o histórico.
+            if (!(checkin.criadoEm instanceof Date) && checkin.date) {
+              checkin.criadoEm = meioDiaLocal(checkin.date)
+            }
+          })
       })
   }
 }

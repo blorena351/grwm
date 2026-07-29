@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import type { Outfit, Peca } from '../../types'
 import {
   correspondeOutfit,
+  filtrarPorOcasiao,
   nomeDaPeca,
   ordenarOutfits,
+  semOcasiao,
   tagsDoOutfit,
 } from './filtros'
 
@@ -28,6 +30,7 @@ function outfit(campos: Partial<Outfit> = {}): Outfit {
     nome: 'Sábado à tarde',
     pecaIds: [],
     favorito: false,
+    ocasioes: [],
     createdAt: new Date('2026-01-01'),
     ...campos,
   }
@@ -66,6 +69,40 @@ describe('tagsDoOutfit', () => {
       peca({ tags: [] }),
     ]
     expect(tagsDoOutfit(pecas)).toEqual(['Casual', 'Trabalho'])
+  })
+})
+
+describe('semOcasiao', () => {
+  it('é verdade só quando não há nenhuma ocasião marcada', () => {
+    expect(semOcasiao(outfit({ ocasioes: [] }))).toBe(true)
+    expect(semOcasiao(outfit({ ocasioes: ['formal'] }))).toBe(false)
+  })
+})
+
+describe('filtrarPorOcasiao', () => {
+  const casual = outfit({ nome: 'casual', ocasioes: ['casual'] })
+  const formal = outfit({ nome: 'formal', ocasioes: ['formal', 'evento'] })
+  const marcar = outfit({ nome: 'por marcar', ocasioes: [] })
+  const todos = [casual, formal, marcar]
+
+  it('sem filtro, devolve tudo', () => {
+    expect(filtrarPorOcasiao(todos, null)).toEqual(todos)
+  })
+
+  it('por ocasião, inclui os que não têm nenhuma marcada', () => {
+    expect(filtrarPorOcasiao(todos, 'formal').map((o) => o.nome)).toEqual([
+      'formal',
+      'por marcar',
+    ])
+    expect(filtrarPorOcasiao(todos, 'desporto').map((o) => o.nome)).toEqual([
+      'por marcar',
+    ])
+  })
+
+  it('"por marcar" mostra só os que não têm ocasião', () => {
+    expect(filtrarPorOcasiao(todos, 'por-marcar').map((o) => o.nome)).toEqual([
+      'por marcar',
+    ])
   })
 })
 
