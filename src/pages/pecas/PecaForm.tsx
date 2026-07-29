@@ -33,21 +33,19 @@ export interface DadosPeca {
 interface Props {
   /** Preenchido em modo de edição. */
   peca?: Peca
-  /** Nº de outfits que usam esta peça — mostrado no aviso de apagar. */
-  outfitsComPeca?: number
   /** Tags já usadas no catálogo, para juntar às sugeridas. */
   tagsConhecidas?: string[]
   onGuardar: (dados: DadosPeca) => void
-  onApagar?: () => void
   onCancelar: () => void
 }
 
+// Apagar não vive aqui: é uma acção sobre a peça, não sobre o formulário, e
+// mora no detalhe (como nos outfits), onde o aviso de quantos outfits a usam
+// tem a lista deles à vista.
 export function PecaForm({
   peca,
-  outfitsComPeca = 0,
   tagsConhecidas = [],
   onGuardar,
-  onApagar,
   onCancelar,
 }: Props) {
   const aEditar = peca !== undefined
@@ -71,7 +69,6 @@ export function PecaForm({
   const [warmthManual, setWarmthManual] = useState(aEditar)
   const [waterproof, setWaterproof] = useState(peca?.waterproof ?? false)
   const [notas, setNotas] = useState(peca?.notas ?? '')
-  const [aConfirmarApagar, setAConfirmarApagar] = useState(false)
 
   const swatchAtivo = corLivre ? undefined : corDoSwatch(cor)
   const universoTags = [
@@ -310,49 +307,6 @@ export function PecaForm({
           Adiciona uma foto para guardar.
         </p>
       )}
-
-      {aEditar &&
-        onApagar &&
-        (aConfirmarApagar ? (
-          <div className="flex flex-col gap-3 border border-ink bg-ink p-4 text-bg">
-            <p className="text-[20px] leading-tight font-semibold tracking-[-0.01em] uppercase">
-              Apagar esta peça?
-            </p>
-            <p className="text-[13px] leading-relaxed text-s-high">
-              {outfitsComPeca > 0
-                ? `Está em ${outfitsComPeca} ${
-                    outfitsComPeca === 1 ? 'outfit' : 'outfits'
-                  } — será removida ${
-                    outfitsComPeca === 1 ? 'desse outfit' : 'desses outfits'
-                  }.`
-                : 'Esta acção não pode ser desfeita.'}
-            </p>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setAConfirmarApagar(false)}
-                className="flex-1 border border-bg px-4 py-2.5 text-[12px] leading-4 font-medium tracking-[0.05em] text-bg uppercase transition-colors hover:bg-bg hover:text-ink"
-              >
-                Manter
-              </button>
-              <button
-                type="button"
-                onClick={onApagar}
-                className="flex-1 border border-bg bg-bg px-4 py-2.5 text-[12px] leading-4 font-semibold tracking-[0.05em] text-ink uppercase transition-colors hover:bg-transparent hover:text-bg"
-              >
-                Apagar
-              </button>
-            </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            onClick={() => setAConfirmarApagar(true)}
-            className="btn-discreto self-center text-ink"
-          >
-            Apagar peça
-          </button>
-        ))}
     </form>
   )
 }

@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Chip } from '../../components/Chip'
 import { EmptyState } from '../../components/EmptyState'
@@ -28,14 +28,32 @@ type Vista =
   | { tipo: 'form'; id?: number }
   | { tipo: 'detalhe'; id: number }
 
+/** Outfit a abrir vindo de outra página (`navigate('/outfits', { state })`). */
+function outfitPedido(state: unknown): number | undefined {
+  const id = (state as { outfitId?: unknown } | null)?.outfitId
+  return typeof id === 'number' ? id : undefined
+}
+
 export function OutfitsPage() {
   const outfits = useLiveQuery(() => outfitsRepo.getAll())
   const pecas = useLiveQuery(() => pecasRepo.getAll())
+  const location = useLocation()
+  const navigate = useNavigate()
   const [vista, setVista] = useState<Vista>({ tipo: 'lista' })
   const [busca, setBusca] = useState('')
   const [tagsAtivas, setTagsAtivas] = useState<string[]>([])
   const [filtroOcasiao, setFiltroOcasiao] = useState<FiltroOcasiao>(null)
   const [avisoDispensado, setAvisoDispensado] = useState(false)
+
+  // O detalhe da peça manda abrir um outfit por state do router. O state é
+  // consumido de imediato: sem isto, um refresh (o browser guarda o state da
+  // entrada do histórico) ou um regresso à tab reabriria o detalhe sozinho.
+  const pedido = outfitPedido(location.state)
+  useEffect(() => {
+    if (pedido === undefined) return
+    setVista({ tipo: 'detalhe', id: pedido })
+    navigate(location.pathname, { replace: true, state: null })
+  }, [pedido, location.pathname, navigate])
 
   const porId = new Map<number, Peca>(
     (pecas ?? [])

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Chip } from '../../components/Chip'
 import { EmptyState } from '../../components/EmptyState'
@@ -6,46 +7,52 @@ import { FAB } from '../../components/FAB'
 import { PecaCard } from '../../components/PecaCard'
 import { SearchInput } from '../../components/SearchInput'
 import { TagChips } from '../../components/TagChips'
-import { outfitsRepo, pecasRepo } from '../../db/repo'
+import { checkinsRepo, outfitsRepo, pecasRepo } from '../../db/repo'
 import { normalizar } from '../../lib/texto'
 import {
   CATEGORIAS,
   CATEGORIA_LABELS,
   TAGS_SUGERIDAS,
   type Categoria,
-  type Peca,
 } from '../../types'
 import { correspondePeca } from '../../lib/pecas'
 import { tagsDisponiveis, temAlgumaTag } from './filtros'
+import { PecaDetalhe } from './PecaDetalhe'
 import { PecaForm, type DadosPeca } from './PecaForm'
+import { outfitsComPeca, vezesVestida } from './usos'
 
-type Vista = { tipo: 'lista' } | { tipo: 'form'; peca?: Peca }
+// Ver e editar são ecrãs distintos: tocar num cartão abre o detalhe (onde se
+// vê em que outfits a peça está a ser usada), e é de lá que se edita.
+type Vista =
+  | { tipo: 'lista' }
+  | { tipo: 'detalhe'; id: number }
+  | { tipo: 'form'; id?: number }
 type Filtro = Categoria | 'todas'
 
 export function PecasPage() {
   const pecas = useLiveQuery(() => pecasRepo.getAll())
   const outfits = useLiveQuery(() => outfitsRepo.getAll())
+  const checkins = useLiveQuery(() => checkinsRepo.getAll())
+  const navigate = useNavigate()
   const [vista, setVista] = useState<Vista>({ tipo: 'lista' })
   const [busca, setBusca] = useState('')
   const [filtro, setFiltro] = useState<Filtro>('todas')
   const [tagsAtivas, setTagsAtivas] = useState<string[]>([])
 
   async function guardar(dados: DadosPeca) {
-    const emEdicao = vista.tipo === 'form' ? vista.peca : undefined
-    if (emEdicao?.id !== undefined) {
-      await pecasRepo.update(emEdicao.id, dados)
+    const id = vista.tipo === 'form' ? vista.id : undefined
+    if (id !== undefined) {
+      await pecasRepo.update(id, dados)
+      setVista({ tipo: 'detalhe', id })
     } else {
       await pecasRepo.add({ ...dados, createdAt: new Date() })
+      setVista({ tipo: 'lista' })
     }
-    setVista({ tipo: 'lista' })
   }
 
-  async function apagar(peca: Peca) {
-    if (peca.id === undefined) return
-    const id = peca.id
+  async function apagar(id: number) {
     // Evita ids pendurados nos outfits que usavam a peça.
-    const afetados = (outfits ?? []).filter((o) => o.pecaIds.includes(id))
-    for (const outfit of afetados) {
+    for (const outfit of outfitsComPeca(outfits ?? [], id)) {
       if (outfit.id === undefined) continue
       await outfitsRepo.update(outfit.id, {
         pecaIds: outfit.pecaIds.filter((pid) => pid !== id),
@@ -61,28 +68,48 @@ export function PecasPage() {
     )
   }
 
-  if (vista.tipo === 'form') {
-    const outfitsComPeca =
-      vista.peca?.id === undefined
-        ? 0
-        : (outfits ?? []).filter((o) => o.pecaIds.includes(vista.peca!.id!))
-            .length
+  if (!pecas || !outfits || !checkins) {
+    return <p className="micro py-10 text-center">A carregar…</p>
+  }
 
+  if (vista.tipo === 'form') {
     return (
       <PecaForm
-        key={vista.peca?.id ?? 'nova'}
-        peca={vista.peca}
-        outfitsComPeca={outfitsComPeca}
-        tagsConhecidas={tagsDisponiveis(pecas ?? [], [])}
+        key={vista.id ?? 'nova'}
+        peca={pecas.find((p) => p.id === vista.id)}
+        tagsConhecidas={tagsDisponiveis(pecas, [])}
         onGuardar={guardar}
-        onApagar={vista.peca ? () => apagar(vista.peca!) : undefined}
-        onCancelar={() => setVista({ tipo: 'lista' })}
+        onCancelar={() =>
+          setVista(
+            vista.id === undefined
+              ? { tipo: 'lista' }
+              : { tipo: 'detalhe', id: vista.id },
+          )
+        }
       />
     )
   }
 
-  if (!pecas) {
-    return <p className="micro py-10 text-center">A carregar…</p>
+  const aberta =
+    vista.tipo === 'detalhe' ? pecas.find((p) => p.id === vista.id) : undefined
+
+  if (aberta?.id !== undefined) {
+    const id = aberta.id
+    return (
+      <PecaDetalhe
+        peca={aberta}
+        outfits={outfitsComPeca(outfits, id)}
+        vezesVestida={vezesVestida(checkins, outfits, id)}
+        onEditar={() => setVista({ tipo: 'form', id })}
+        onApagar={() => apagar(id)}
+        // O outfit abre na sua própria página — é lá que ele se edita, se
+        // apaga e se marca como favorito.
+        onAbrirOutfit={(outfitId) =>
+          navigate('/outfits', { state: { outfitId } })
+        }
+        onVoltar={() => setVista({ tipo: 'lista' })}
+      />
+    )
   }
 
   const categoriasPresentes = CATEGORIAS.filter((c) =>
@@ -172,7 +199,10 @@ export function PecasPage() {
                 <li key={peca.id}>
                   <PecaCard
                     peca={peca}
-                    onClick={(p) => setVista({ tipo: 'form', peca: p })}
+                    onClick={(p) => {
+                      if (p.id !== undefined)
+                        setVista({ tipo: 'detalhe', id: p.id })
+                    }}
                   />
                 </li>
               ))}
