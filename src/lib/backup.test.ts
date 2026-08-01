@@ -31,7 +31,6 @@ const peca = (over: Partial<Peca> = {}): Peca => ({
   foto: foto(),
   nome: 'Camisola de lã',
   categoria: 'camisola',
-  cor: 'Bege',
   tecido: 'lã',
   marca: 'Uniqlo',
   tags: ['Casual'],
@@ -328,6 +327,52 @@ describe('ficheiro anterior à v3', () => {
     expect(restaurado?.criadoEm.getDate()).toBe(26)
     // A ocasião não se inventa: não sabemos qual era.
     expect(restaurado?.ocasiao).toBeUndefined()
+  })
+})
+
+describe('ficheiro anterior à v4', () => {
+  it('não repõe a cor que a migração v4 apagou', async () => {
+    // O restauro escreve com `bulkAdd` e não passa pelas migrações do schema:
+    // sem o filtro em `importarTudo`, um ficheiro exportado antes da v4 repunha
+    // o campo que a v4 tinha ido apagar — e o fantasma voltava a cada backup.
+    const ficheiroV3 = ficheiroJSON({
+      versao: VERSAO_BACKUP,
+      schemaDexie: 3,
+      exportadoEm: '2026-07-01T10:00:00.000Z',
+      dados: {
+        pecas: [
+          {
+            id: 7,
+            foto: await blobParaDataUrl(foto()),
+            nome: 'Camisola de lã',
+            categoria: 'camisola',
+            cor: 'Bege',
+            tecido: 'lã',
+            marca: 'Uniqlo',
+            tags: ['Casual'],
+            warmth: 4,
+            waterproof: false,
+            createdAt: '2026-07-20T10:00:00.000Z',
+          },
+        ],
+        outfits: [],
+        viagens: [],
+        checkins: [],
+      },
+    })
+
+    await importarTudo(ficheiroV3)
+
+    const restaurada = await db.pecas.get(7)
+    expect(restaurada).not.toHaveProperty('cor')
+    // O resto do ficheiro entra intacto — em especial o warmth, que continua a
+    // ser o input meteorológico do motor.
+    expect(restaurada?.nome).toBe('Camisola de lã')
+    expect(restaurada?.marca).toBe('Uniqlo')
+    expect(restaurada?.tecido).toBe('lã')
+    expect(restaurada?.tags).toEqual(['Casual'])
+    expect(restaurada?.warmth).toBe(4)
+    expect(restaurada?.foto).toBeInstanceOf(Blob)
   })
 })
 

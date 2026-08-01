@@ -28,7 +28,6 @@ function peca(
     id,
     foto: new Blob(),
     categoria,
-    cor: 'preto',
     tecido: 'algodão',
     marca: 'x',
     tags: [],

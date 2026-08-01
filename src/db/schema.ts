@@ -74,6 +74,30 @@ export class GrwmDB extends Dexie {
             }
           })
       })
+
+    // v4: `Peca.cor` sai do modelo.
+    //
+    // A cor era só metadados — não entra no motor nem em nenhum cálculo — e
+    // preenchê-la à mão não pagava o trabalho. Saiu do formulário, do detalhe,
+    // do cartão e da pesquisa; aqui apaga-se dos registos já guardados, para
+    // não ficar um campo fantasma que ninguém lê nem consegue editar (e que
+    // voltaria a viajar em cada backup exportado).
+    //
+    // Nenhuma tabela muda de índices: `cor` nunca foi indexada, por isso não
+    // há `.stores()` — o schema da v3 herda-se tal e qual.
+    //
+    // `warmth` NÃO é recalculado aqui de propósito: o valor guardado pode ter
+    // sido afinado à mão no formulário antigo, e sobrepô-lo em massa seria
+    // deitar fora afinação que o Bruno fez peça a peça. Passa a ser derivado
+    // de `categoria`+`tecido` só quando a peça for editada e guardada.
+    this.version(4).upgrade(async (tx) => {
+      await tx
+        .table('pecas')
+        .toCollection()
+        .modify((peca: Partial<Peca> & { cor?: string }) => {
+          delete peca.cor
+        })
+    })
   }
 }
 

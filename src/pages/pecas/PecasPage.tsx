@@ -20,6 +20,7 @@ import { tagsDisponiveis, temAlgumaTag } from './filtros'
 import { PecaDetalhe } from './PecaDetalhe'
 import { PecaForm, type DadosPeca } from './PecaForm'
 import { outfitsComPeca, vezesVestida } from './usos'
+import { warmthSugerido } from './warmth'
 
 // Ver e editar são ecrãs distintos: tocar num cartão abre o detalhe (onde se
 // vê em que outfits a peça está a ser usada), e é de lá que se edita.
@@ -41,15 +42,22 @@ export function PecasPage() {
 
   async function guardar(dados: DadosPeca) {
     const id = vista.tipo === 'form' ? vista.id : undefined
+    // O warmth deixou de se preencher à mão: é sempre derivado da categoria e
+    // do tecido, aqui, no momento de guardar. O motor continua a recebê-lo tal
+    // como antes — o que muda é quem o escreve. Numa peça migrada da v3, o
+    // valor antigo (que pode ter sido afinado à mão) só é substituído quando
+    // ela passa por aqui, ou seja, quando for editada e guardada.
+    const warmth = warmthSugerido(dados.categoria, dados.tecido)
     if (id !== undefined) {
       // `cuidados: undefined` é intencional: o Dexie apaga a propriedade, e é
       // assim que se limpa uma família (ou todas) numa peça já guardada.
-      await pecasRepo.update(id, dados)
+      await pecasRepo.update(id, { ...dados, warmth })
       setVista({ tipo: 'detalhe', id })
     } else {
       const { cuidados, ...resto } = dados
       await pecasRepo.add({
         ...resto,
+        warmth,
         // Numa peça nova, sem cuidados o campo nem chega a existir.
         ...(cuidados ? { cuidados } : {}),
         createdAt: new Date(),
@@ -152,7 +160,7 @@ export function PecasPage() {
           simbolo="checkroom"
           icone="Catálogo"
           mensagem="O catálogo está vazio"
-          detalhe="Adiciona as tuas peças com foto, categoria e warmth para começar a receber sugestões."
+          detalhe="Adiciona as tuas peças com foto, categoria e tecido para começar a receber sugestões."
           acao={
             <button
               type="button"
@@ -168,7 +176,7 @@ export function PecasPage() {
           <SearchInput
             valor={busca}
             onChange={setBusca}
-            placeholder="Nome, cor, marca ou tecido"
+            placeholder="Nome, marca ou tecido"
           />
 
           <div className="flex flex-col gap-3">

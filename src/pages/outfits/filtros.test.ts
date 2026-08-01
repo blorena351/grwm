@@ -13,7 +13,6 @@ function peca(campos: Partial<Peca> = {}): Peca {
   return {
     foto: new Blob(),
     categoria: 'camisa',
-    cor: 'Azul',
     tecido: 'algodão',
     marca: 'Uniqlo',
     tags: [],

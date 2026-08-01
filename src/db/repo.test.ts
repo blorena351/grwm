@@ -18,7 +18,6 @@ const weather = (date: string): DailyWeather => ({
 const novaPeca = (over: Partial<Peca> = {}): Omit<Peca, 'id'> => ({
   foto: new Blob(['x']),
   categoria: 'camisola',
-  cor: 'azul',
   tecido: 'lã',
   marca: 'x',
   tags: [],
@@ -67,11 +66,11 @@ beforeEach(async () => {
 describe('pecasRepo', () => {
   it('faz add, getById, update e delete', async () => {
     const id = await pecasRepo.add(novaPeca())
-    expect((await pecasRepo.getById(id))?.cor).toBe('azul')
+    expect((await pecasRepo.getById(id))?.marca).toBe('x')
 
-    await pecasRepo.update(id, { cor: 'verde', warmth: 5 })
+    await pecasRepo.update(id, { marca: 'Uniqlo', warmth: 5 })
     const atualizada = await pecasRepo.getById(id)
-    expect(atualizada?.cor).toBe('verde')
+    expect(atualizada?.marca).toBe('Uniqlo')
     expect(atualizada?.warmth).toBe(5)
 
     await pecasRepo.delete(id)
@@ -79,10 +78,10 @@ describe('pecasRepo', () => {
   })
 
   it('getAll devolve a peça mais recente primeiro', async () => {
-    await pecasRepo.add(novaPeca({ cor: 'antiga', createdAt: new Date('2026-01-01') }))
-    await pecasRepo.add(novaPeca({ cor: 'nova', createdAt: new Date('2026-07-01') }))
+    await pecasRepo.add(novaPeca({ marca: 'antiga', createdAt: new Date('2026-01-01') }))
+    await pecasRepo.add(novaPeca({ marca: 'nova', createdAt: new Date('2026-07-01') }))
 
-    expect((await pecasRepo.getAll()).map((p) => p.cor)).toEqual(['nova', 'antiga'])
+    expect((await pecasRepo.getAll()).map((p) => p.marca)).toEqual(['nova', 'antiga'])
   })
 })
 
@@ -250,7 +249,7 @@ const meteo = {
   weatherCode: 1,
 }
 
-describe('migração v1 → v3', () => {
+describe('migração v1 → v4', () => {
   const NOME = 'grwm-teste-migracao'
 
   it('preenche os defaults sem perder os dados existentes', async () => {
@@ -293,14 +292,16 @@ describe('migração v1 → v3', () => {
     // 2. Abrir a mesma base com o schema atual dispara o upgrade.
     const v2 = new GrwmDB(NOME)
     await v2.open()
-    expect(v2.verno).toBe(3)
+    expect(v2.verno).toBe(4)
 
     const peca = await v2.pecas.get(pecaId)
     expect(peca?.tags).toEqual([])
     expect(peca?.nome).toBeUndefined()
-    expect(peca?.cor).toBe('azul') // dados v1 intactos
-    expect(peca?.marca).toBe('Levis')
+    expect(peca?.marca).toBe('Levis') // dados v1 intactos
+    expect(peca?.tecido).toBe('ganga')
     expect(peca?.warmth).toBe(4)
+    // A v4 leva a cor consigo, mesmo vindo de uma base v1.
+    expect(peca).not.toHaveProperty('cor')
 
     const outfit = await v2.outfits.get(outfitId)
     expect(outfit?.favorito).toBe(false)
@@ -331,7 +332,7 @@ describe('migração v1 → v3', () => {
 // O salto que interessa agora: a base do Bruno está em v2 (4 peças, 2 outfits
 // e check-ins reais). Tirar a unicidade de `checkins.date` obriga o Dexie a
 // recriar o índice — se algo corresse mal, perdiam-se check-ins.
-describe('migração v2 → v3', () => {
+describe('migração v2 → v4', () => {
   const NOME = 'grwm-teste-migracao-v3'
 
   const abrirV2 = async () => {
@@ -381,7 +382,7 @@ describe('migração v2 → v3', () => {
 
     const v3 = new GrwmDB(NOME)
     await v3.open()
-    expect(v3.verno).toBe(3)
+    expect(v3.verno).toBe(4)
 
     // Nada se perdeu.
     expect(await v3.pecas.count()).toBe(1)
@@ -422,12 +423,12 @@ describe('migração v2 → v3', () => {
     await Dexie.delete(NOME)
   })
 
-  it('uma base nova nasce em v3 e reabri-la não mexe no que lá está', async () => {
+  it('uma base nova nasce em v4 e reabri-la não mexe no que lá está', async () => {
     await Dexie.delete(NOME)
 
     const primeira = new GrwmDB(NOME)
     await primeira.open()
-    expect(primeira.verno).toBe(3)
+    expect(primeira.verno).toBe(4)
     const id = await primeira.checkins.add({
       date: '2026-07-22',
       outfitId: null,
@@ -441,6 +442,143 @@ describe('migração v2 → v3', () => {
     await segunda.open()
     const checkin = await segunda.checkins.get(id)
     expect(checkin?.criadoEm.getHours()).toBe(8) // não foi reescrito às 12h
+    segunda.close()
+    await Dexie.delete(NOME)
+  })
+})
+
+// A v4 tira `Peca.cor`. É a primeira migração que APAGA dados em vez de
+// preencher defaults, por isso vale a pena provar as duas metades: a cor sai
+// mesmo (senão fica um campo fantasma que ninguém lê nem consegue editar, e que
+// volta a viajar em cada backup) e mais nada é tocado — em especial o `warmth`,
+// que pode ter sido afinado à mão no formulário antigo e só é recalculado
+// quando a peça for editada e guardada.
+describe('migração v3 → v4', () => {
+  const NOME = 'grwm-teste-migracao-v4'
+  const V3_CHECKINS = '++id, date, outfitId, criadoEm'
+
+  /** Base tal como ficou depois da v3, com o schema declarado à mão. */
+  const abrirV3 = async () => {
+    const v3 = new Dexie(NOME)
+    v3.version(1).stores(V1_STORES)
+    v3.version(2).stores({ pecas: V2_PECAS })
+    v3.version(3).stores({ checkins: V3_CHECKINS })
+    await v3.open()
+    return v3
+  }
+
+  it('apaga a cor de todas as peças sem tocar no resto', async () => {
+    await Dexie.delete(NOME)
+
+    const v3 = await abrirV3()
+    const comCor = (await v3.table('pecas').add({
+      foto: new Blob(['x']),
+      nome: 'Camisola de lã',
+      categoria: 'camisola',
+      cor: 'bege',
+      tecido: 'lã',
+      marca: 'Uniqlo',
+      tags: ['Casual'],
+      cuidados: { lavagem: '30' },
+      // Afinado à mão: a heurística daria 4 para camisola de lã.
+      warmth: 2,
+      waterproof: false,
+      notas: 'a favorita',
+      createdAt: new Date('2026-05-02'),
+    })) as number
+    // Peça que nunca chegou a ter cor preenchida — apagar o que não existe não
+    // pode rebentar nem inventar a propriedade.
+    const semCor = (await v3.table('pecas').add({
+      foto: new Blob(['x']),
+      categoria: 'sapatos',
+      cor: '',
+      tecido: 'couro',
+      marca: '',
+      tags: [],
+      warmth: 2,
+      waterproof: true,
+      createdAt: new Date('2026-05-03'),
+    })) as number
+    const outfitId = (await v3.table('outfits').add({
+      foto: new Blob(['x']),
+      nome: 'sexta-feira',
+      pecaIds: [comCor, semCor],
+      favorito: true,
+      ocasioes: ['formal'],
+      createdAt: new Date('2026-05-04'),
+    })) as number
+    v3.close()
+
+    const v4 = new GrwmDB(NOME)
+    await v4.open()
+    expect(v4.verno).toBe(4)
+
+    // Nenhuma peça se perdeu pelo caminho.
+    expect(await v4.pecas.count()).toBe(2)
+
+    const peca = await v4.pecas.get(comCor)
+    // `not.toHaveProperty` e não `toBeUndefined`: a propriedade tem de ter
+    // desaparecido do registo, não de ficar lá a valer `undefined`.
+    expect(peca).not.toHaveProperty('cor')
+    expect(peca?.nome).toBe('Camisola de lã')
+    expect(peca?.categoria).toBe('camisola')
+    expect(peca?.tecido).toBe('lã')
+    expect(peca?.marca).toBe('Uniqlo')
+    expect(peca?.tags).toEqual(['Casual'])
+    expect(peca?.cuidados).toEqual({ lavagem: '30' })
+    expect(peca?.notas).toBe('a favorita')
+    expect(peca?.foto).toBeInstanceOf(Blob)
+    expect(peca?.createdAt).toBeInstanceOf(Date)
+    // O warmth afinado à mão sobrevive à migração: só a edição o recalcula.
+    expect(peca?.warmth).toBe(2)
+
+    const outra = await v4.pecas.get(semCor)
+    expect(outra).not.toHaveProperty('cor')
+    expect(outra?.waterproof).toBe(true)
+    expect(outra?.warmth).toBe(2)
+
+    // O que não é peça fica exatamente na mesma.
+    const outfit = await v4.outfits.get(outfitId)
+    expect(outfit?.ocasioes).toEqual(['formal'])
+    expect(outfit?.favorito).toBe(true)
+    expect(outfit?.pecaIds).toEqual([comCor, semCor])
+
+    // Os índices da tabela sobreviveram — nenhum deles era a cor.
+    expect(await v4.pecas.where('tags').equals('Casual').count()).toBe(1)
+    expect(await v4.pecas.where('categoria').equals('sapatos').count()).toBe(1)
+    expect(await v4.pecas.where('warmth').equals(2).count()).toBe(2)
+
+    v4.close()
+    await Dexie.delete(NOME)
+  })
+
+  it('a cor não volta a aparecer ao reabrir a base já migrada', async () => {
+    await Dexie.delete(NOME)
+
+    const v3 = await abrirV3()
+    const pecaId = (await v3.table('pecas').add({
+      foto: new Blob(['x']),
+      categoria: 'casaco',
+      cor: 'preto',
+      tecido: 'ganga',
+      marca: 'Levis',
+      tags: [],
+      warmth: 4,
+      waterproof: false,
+      createdAt: new Date('2026-05-02'),
+    })) as number
+    v3.close()
+
+    const primeira = new GrwmDB(NOME)
+    await primeira.open()
+    expect(await primeira.pecas.get(pecaId)).not.toHaveProperty('cor')
+    primeira.close()
+
+    const segunda = new GrwmDB(NOME)
+    await segunda.open()
+    const peca = await segunda.pecas.get(pecaId)
+    expect(peca).not.toHaveProperty('cor')
+    expect(peca?.marca).toBe('Levis')
     segunda.close()
     await Dexie.delete(NOME)
   })

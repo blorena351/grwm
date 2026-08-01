@@ -28,12 +28,11 @@ interface Peca {
   foto: Blob;                 // JPEG comprimido, max 1024px lado maior
   nome?: string;              // v2 — "Blusa de Seda Marfim"; fallback na UI: label da categoria
   categoria: Categoria;
-  cor: string;
   tecido: string;
   marca: string;
   tags: string[];             // v2 — estilo & ocasião ("Casual", "Formal", …); default []
-  cuidados?: Cuidados;        // v4 — símbolos da etiqueta; campo não indexado, sem migração
-  warmth: 1 | 2 | 3 | 4 | 5;  // default derivado de categoria+tecido, editável
+  cuidados?: Cuidados;        // símbolos da etiqueta; campo não indexado, sem migração
+  warmth: 1 | 2 | 3 | 4 | 5;  // v4 — SEMPRE derivado de categoria+tecido ao guardar; não é campo de formulário
   waterproof: boolean;
   notas?: string;
   createdAt: Date;
@@ -90,7 +89,7 @@ interface DailyWeather {
 }
 ```
 
-Tabelas Dexie: `pecas`, `outfits`, `viagens`, `checkins`. Schema **version(2)**: campos `nome`, `tags`, `favorito`, `mala` com defaults. Schema **version(3)**: ocasiões.
+Tabelas Dexie: `pecas`, `outfits`, `viagens`, `checkins`. Schema **version(2)**: campos `nome`, `tags`, `favorito`, `mala` com defaults. Schema **version(3)**: ocasiões. Schema **version(4)**: apaga `Peca.cor`.
 
 ### v3 — Ocasiões e vários check-ins por dia
 
@@ -102,6 +101,46 @@ O utilizador veste-se mais do que uma vez por dia (desporto de manhã, formal ao
 **O motor de sugestão não muda.** A filtragem por ocasião acontece *antes* da chamada: `outfitsParaOcasiao(outfits, ocasiao)` (função pura em `src/lib/ocasioes.ts`) reduz o catálogo, e `suggestDaily` recebe já só os elegíveis. Assim as 38 provas do motor continuam válidas e a ocasião não contamina o cálculo de warmth/chuva/recência.
 
 **Recência com vários check-ins por dia**: a janela do motor continua a ser de 3 check-ins — que agora significa "as últimas 3 vezes que te vestiste" em vez de "os últimos 3 dias". É o comportamento desejado: se vestiste um outfit de manhã, não deve ser a primeira sugestão à tarde.
+
+### v4 — formulário de peças mais curto: sai a cor, o warmth passa a derivado
+
+Dois campos do formulário de peças não pagavam o trabalho de os preencher.
+Cada um saiu de maneira diferente, porque só um deles era mesmo inútil:
+
+1. **`Peca.cor` sai por completo.** Era só metadados: não entrava no motor,
+   nem em filtros, nem em nada além de uma linha no detalhe e meia linha no
+   cartão. Saiu do modelo, do formulário (a grelha de swatches e o
+   `pages/pecas/cores.ts` deixaram de existir), do detalhe, do cartão e da
+   pesquisa — `correspondePeca` procura agora em nome, marca e tecido.
+   A migração **version(4)** apaga a propriedade dos registos guardados: um
+   campo que já ninguém lê nem consegue editar é dados fantasma, e voltaria a
+   viajar em cada ficheiro de backup. Pela mesma razão, `importarTudo` filtra
+   `cor` ao restaurar — o restauro escreve com `bulkAdd` e não passa pelas
+   migrações, por isso um ficheiro exportado antes da v4 repunha o campo.
+
+2. **`Peca.warmth` sai da interface mas fica no modelo.** É o input
+   meteorológico do motor (`outfitWarmth` → `scoreOutfit`): sem ele as
+   propostas deixavam de responder ao tempo. O que muda é quem o escreve —
+   deixa de ser o utilizador e passa a ser sempre
+   `warmthSugerido(categoria, tecido)`, aplicado em `PecasPage.guardar` tanto
+   ao criar como ao editar. `DadosPeca` já não transporta `warmth`.
+   **O motor não muda** (as provas de `src/engine/` ficam intactas).
+
+   Os registos existentes **mantêm** o warmth que têm: pode ter sido afinado à
+   mão no formulário antigo, e recalculá-los em massa na migração deitaria
+   fora essa afinação. Só são recalculados quando a peça for editada e
+   guardada — a partir daí o valor é o derivado.
+
+`waterproof` **mantém-se** no formulário: é o outro input meteorológico do
+motor (a penalização de chuva) e é coisa que se sabe olhando para a peça.
+
+No cartão, a linha que dizia `marca · cor` passa a mostrar só a marca; sem
+marca fica `—`, para a linha ocupar sempre a mesma altura e a grelha não
+ficar aos degraus (é o mesmo travessão que o detalhe usa num campo vazio).
+O cartão também **deixa de mostrar o warmth** (era uma fila de pontos por
+baixo da marca): um valor que o utilizador já não escreve nem sabe ler não
+tem lugar na grelha. Fica só o `imperm.`, que ainda se escolhe no formulário
+— e só quando é verdade, sem linha reservada.
 
 ## Motor de sugestão (`src/engine/suggest.ts` — funções puras)
 
@@ -191,7 +230,7 @@ o corte) e o que entra no bundle é um subset commitado:
 | | Ficheiro | Tamanho |
 |---|---|---|
 | Antes | `material-symbols/material-symbols-outlined.woff2` | 3 960 704 B |
-| Depois | `src/assets/material-symbols-subset.woff2` | 29 992 B |
+| Depois | `src/assets/material-symbols-subset.woff2` | 37 808 B |
 
 - Lista de ícones: `scripts/icones.json`.
 - Gerador: `scripts/subset-icones.py` (`npm run icones`, precisa de python3 com

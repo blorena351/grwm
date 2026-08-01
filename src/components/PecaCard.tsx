@@ -55,16 +55,18 @@ export function PecaCard({ peca, onClick, selecionada = false }: Props) {
         <p className="truncate text-[14px] leading-5 font-semibold tracking-[0.06em] text-ink uppercase">
           {titulo}
         </p>
-        <p className="micro truncate">
-          {[peca.marca, peca.cor].filter(Boolean).join(' · ') || '—'}
-        </p>
-        <div className="micro flex items-center gap-1.5">
-          <span title={`Warmth ${peca.warmth} de 5`} className="tracking-[0.1em]">
-            <span className="text-ink">{'•'.repeat(peca.warmth)}</span>
-            <span className="text-ink-3">{'•'.repeat(5 - peca.warmth)}</span>
-          </span>
-          {peca.waterproof && <span title="Impermeável">imperm.</span>}
-        </div>
+        {/* Só a marca (a cor saiu do modelo na v4). Sem marca fica o travessão
+            e não o vazio: a linha ocupa a mesma altura em todos os cartões e a
+            grelha não fica aos degraus — é o mesmo `—` que o detalhe usa para
+            um campo por preencher. */}
+        <p className="micro truncate">{peca.marca || '—'}</p>
+        {/* O warmth saiu do cartão na v4: deixou de ser coisa que o utilizador
+            escreve (é derivado ao guardar), e um indicador que ninguém controla
+            nem sabe ler não tem lugar na grelha. Só o impermeável fica — esse
+            ainda se escolhe no formulário. Sem ele não se reserva linha: os
+            cartões são top-aligned e a grelha estica-os por linha, por isso a
+            ausência não desalinha nada. */}
+        {peca.waterproof && <p className="micro truncate">imperm.</p>}
       </div>
     </button>
   )

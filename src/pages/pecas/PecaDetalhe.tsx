@@ -24,17 +24,6 @@ function Dado({ label, children }: DadoProps) {
   )
 }
 
-/** Warmth como no cartão: pontos cheios até ao valor, vazios até 5. */
-function Warmth({ valor }: { valor: number }) {
-  return (
-    <span className="tracking-[0.1em]">
-      <span className="text-ink">{'•'.repeat(valor)}</span>
-      <span className="text-ink-3">{'•'.repeat(5 - valor)}</span>
-      <span className="sr-only">{valor} de 5</span>
-    </span>
-  )
-}
-
 interface LinhaOutfitProps {
   outfit: Outfit
   onAbrir: () => void
@@ -135,12 +124,8 @@ export function PecaDetalhe({
 
       <dl className="flex flex-col">
         <Dado label="Categoria">{CATEGORIA_LABELS[peca.categoria]}</Dado>
-        <Dado label="Cor">{peca.cor || '—'}</Dado>
         <Dado label="Tecido">{peca.tecido || '—'}</Dado>
         <Dado label="Marca">{peca.marca || '—'}</Dado>
-        <Dado label="Warmth">
-          <Warmth valor={peca.warmth} />
-        </Dado>
         <Dado label="Impermeável">{peca.waterproof ? 'Sim' : 'Não'}</Dado>
       </dl>
 

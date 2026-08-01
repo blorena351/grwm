@@ -6,7 +6,6 @@ function peca(campos: Partial<Peca> = {}): Peca {
   return {
     foto: new Blob(),
     categoria: 'camisa',
-    cor: 'Azul',
     tecido: 'algodão',
     marca: 'Uniqlo',
     tags: [],
@@ -22,16 +21,15 @@ describe('correspondePeca', () => {
     expect(correspondePeca(peca(), '')).toBe(true)
   })
 
-  it('procura em nome, cor, marca e tecido', () => {
+  it('procura em nome, marca e tecido', () => {
     const p = peca({ nome: 'Camisa Marfim' })
     expect(correspondePeca(p, 'marfim')).toBe(true)
-    expect(correspondePeca(p, 'azul')).toBe(true)
     expect(correspondePeca(p, 'uniqlo')).toBe(true)
     expect(correspondePeca(p, 'algodao')).toBe(true)
   })
 
   it('é insensível a acentos nos dois lados', () => {
-    expect(correspondePeca(peca({ cor: 'Castanho-Café' }), 'cafe')).toBe(true)
+    expect(correspondePeca(peca({ marca: 'Café Society' }), 'cafe')).toBe(true)
     expect(correspondePeca(peca({ tecido: 'algodao' }), 'algodão')).toBe(false)
   })
 
@@ -40,6 +38,6 @@ describe('correspondePeca', () => {
   })
 
   it('lida com peças sem nome', () => {
-    expect(correspondePeca(peca({ nome: undefined }), 'azul')).toBe(true)
+    expect(correspondePeca(peca({ nome: undefined }), 'uniqlo')).toBe(true)
   })
 })

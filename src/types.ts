@@ -34,12 +34,14 @@ export interface Peca {
   foto: Blob // JPEG comprimido, max 1024px lado maior
   nome?: string // "Blusa de Seda Marfim"; fallback na UI: label da categoria
   categoria: Categoria
-  cor: string
   tecido: string
   marca: string
   tags: string[] // estilo & ocasião ("Casual", "Formal", …); default []
   cuidados?: Cuidados // símbolos da etiqueta; campo não indexado, sem migração
-  warmth: Warmth // default derivado de categoria+tecido, editável
+  /** Input meteorológico do motor (`outfitWarmth`/`scoreOutfit`). Já não se
+      preenche à mão: é sempre derivado por `warmthSugerido(categoria, tecido)`
+      ao guardar a peça. */
+  warmth: Warmth
   waterproof: boolean
   notas?: string
   createdAt: Date

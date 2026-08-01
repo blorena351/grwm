@@ -36,7 +36,6 @@ export function PickerMala({
           [
             peca.nome ?? '',
             CATEGORIA_LABELS[peca.categoria],
-            peca.cor,
             peca.marca,
             peca.tecido,
           ].join(' '),
@@ -83,7 +82,7 @@ export function PickerMala({
         <EmptyState
           simbolo="search_off"
           mensagem="Nenhuma peça encontrada"
-          detalhe="Tenta outro nome, cor ou marca."
+          detalhe="Tenta outro nome, marca ou tecido."
         />
       ) : (
         <ul className="grid grid-cols-2 gap-3">

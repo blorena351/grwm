@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { PhotoInput } from '../../components/PhotoInput'
-import { Simbolo } from '../../components/Simbolo'
 import { SimboloCuidado } from '../../components/cuidados/SimboloCuidado'
 import { TagChips } from '../../components/TagChips'
 import {
@@ -13,28 +12,25 @@ import {
   type FamiliaCuidado,
   type Peca,
   type ValorCuidado,
-  type Warmth,
 } from '../../types'
-import { CORES, corDoSwatch } from './cores'
 import { normalizarCuidados, type EscolhasCuidados } from './cuidados'
-import { warmthSugerido } from './warmth'
-
-const WARMTH_VALORES: Warmth[] = [1, 2, 3, 4, 5]
 
 const CAMPO = 'campo'
 
+/** O que o formulário sabe. Não traz `warmth`: quem guarda deriva-o de
+    `categoria`+`tecido` com `warmthSugerido` (ver `warmth.ts`) — deixou de ser
+    um campo a preencher. `impermeável` fica, que esse o utilizador sabe de
+    olhar para a peça e o motor usa-o para a chuva. */
 export interface DadosPeca {
   foto: Blob
   nome: string
   categoria: Categoria
-  cor: string
   tecido: string
   marca: string
   tags: string[]
   /** `undefined` quando nenhuma família foi preenchida — a peça fica sem o
       campo em vez de ficar com um `{}` na base. */
   cuidados: Cuidados | undefined
-  warmth: Warmth
   waterproof: boolean
   notas: string
 }
@@ -62,52 +58,18 @@ export function PecaForm({
   const [foto, setFoto] = useState<Blob | null>(peca?.foto ?? null)
   const [nome, setNome] = useState(peca?.nome ?? '')
   const [categoria, setCategoria] = useState<Categoria>(peca?.categoria ?? 'top')
-  const [cor, setCor] = useState(peca?.cor ?? '')
-  // Cor guardada que não corresponde a nenhum swatch (ex. "azul-escuro") abre
-  // logo em texto livre, já preenchida.
-  const [corLivre, setCorLivre] = useState(
-    Boolean(peca?.cor?.trim()) && corDoSwatch(peca?.cor ?? '') === undefined,
-  )
   const [tecido, setTecido] = useState(peca?.tecido ?? '')
   const [marca, setMarca] = useState(peca?.marca ?? '')
   const [tags, setTags] = useState<string[]>(peca?.tags ?? [])
   const [cuidados, setCuidados] = useState<EscolhasCuidados>(
     peca?.cuidados ?? {},
   )
-  const [warmth, setWarmth] = useState<Warmth>(
-    peca?.warmth ?? warmthSugerido('top', ''),
-  )
-  // Depois de o utilizador mexer no warmth, a heurística deixa de o sobrepor.
-  const [warmthManual, setWarmthManual] = useState(aEditar)
   const [waterproof, setWaterproof] = useState(peca?.waterproof ?? false)
   const [notas, setNotas] = useState(peca?.notas ?? '')
 
-  const swatchAtivo = corLivre ? undefined : corDoSwatch(cor)
   const universoTags = [
     ...new Set([...TAGS_SUGERIDAS, ...tagsConhecidas, ...tags]),
   ]
-
-  function mudarCategoria(nova: Categoria) {
-    setCategoria(nova)
-    if (!warmthManual) setWarmth(warmthSugerido(nova, tecido))
-  }
-
-  function mudarTecido(novo: string) {
-    setTecido(novo)
-    if (!warmthManual) setWarmth(warmthSugerido(categoria, novo))
-  }
-
-  function escolherSwatch(nomeCor: string) {
-    setCorLivre(false)
-    // Voltar a tocar no swatch ativo limpa a cor.
-    setCor((atual) => (corDoSwatch(atual)?.nome === nomeCor ? '' : nomeCor))
-  }
-
-  function abrirCorLivre() {
-    // Uma cor de swatch não se arrasta para o campo livre — começa vazio.
-    if (!corLivre) setCor((atual) => (corDoSwatch(atual) ? '' : atual))
-    setCorLivre(true)
-  }
 
   function alternarTag(tag: string) {
     setTags((atuais) =>
@@ -131,12 +93,10 @@ export function PecaForm({
       foto,
       nome: nome.trim(),
       categoria,
-      cor: cor.trim(),
       tecido: tecido.trim(),
       marca: marca.trim(),
       tags,
       cuidados: normalizarCuidados(cuidados),
-      warmth,
       waterproof,
       notas: notas.trim(),
     })
@@ -169,7 +129,7 @@ export function PecaForm({
         <span className="micro">Categoria</span>
         <select
           value={categoria}
-          onChange={(e) => mudarCategoria(e.target.value as Categoria)}
+          onChange={(e) => setCategoria(e.target.value as Categoria)}
           className={CAMPO}
         >
           {CATEGORIAS.map((c) => (
@@ -180,60 +140,11 @@ export function PecaForm({
         </select>
       </label>
 
-      <fieldset className="flex flex-col gap-3">
-        <legend className="micro">Cor predominante</legend>
-        <div className="flex flex-wrap gap-3">
-          {CORES.map((c) => {
-            const ativa = swatchAtivo?.nome === c.nome
-            return (
-              <button
-                key={c.nome}
-                type="button"
-                onClick={() => escolherSwatch(c.nome)}
-                aria-pressed={ativa}
-                aria-label={c.nome}
-                title={c.nome}
-                style={{ backgroundColor: c.hex }}
-                className={`h-10 w-10 border border-line ${
-                  ativa ? 'ring-2 ring-ink ring-offset-2 ring-offset-bg' : ''
-                }`}
-              />
-            )
-          })}
-
-          <button
-            type="button"
-            onClick={abrirCorLivre}
-            aria-pressed={corLivre}
-            className={`micro flex h-10 items-center gap-1 border border-dashed px-3 transition-colors ${
-              corLivre
-                ? 'border-ink bg-ink text-bg'
-                : 'border-line text-ink hover:bg-ink hover:text-bg'
-            }`}
-          >
-            <Simbolo nome="palette" className="text-[16px]" />
-            Outra
-          </button>
-        </div>
-
-        {corLivre ? (
-          <input
-            value={cor}
-            onChange={(e) => setCor(e.target.value)}
-            aria-label="Cor"
-            placeholder="Ex. azul-escuro"
-            className={CAMPO}
-          />
-        ) : (
-          <p className="micro">{cor || 'Por definir'}</p>
-        )}
-      </fieldset>
-
       <label className="flex flex-col gap-2">
         <span className="micro">Tecido</span>
         <input
           value={tecido}
-          onChange={(e) => mudarTecido(e.target.value)}
+          onChange={(e) => setTecido(e.target.value)}
           placeholder="Ex. lã, algodão, ganga"
           className={CAMPO}
         />
@@ -310,35 +221,6 @@ export function PecaForm({
           </fieldset>
         ))}
       </section>
-
-      <fieldset className="flex flex-col gap-2">
-        <legend className="micro">Warmth (1 fresco → 5 muito quente)</legend>
-        <div className="flex">
-          {WARMTH_VALORES.map((v) => (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={warmth === v}
-              onClick={() => {
-                setWarmth(v)
-                setWarmthManual(true)
-              }}
-              className={`-ml-px flex-1 border py-3 text-[17px] leading-none transition-colors first:ml-0 ${
-                warmth === v
-                  ? 'relative border-ink bg-ink text-bg'
-                  : 'border-line-2 bg-bg text-ink hover:bg-s-low'
-              }`}
-            >
-              {v}
-            </button>
-          ))}
-        </div>
-        <p className="text-[12px] text-ink-2">
-          {warmthManual
-            ? 'Definido por ti.'
-            : 'Sugerido pela categoria e tecido — ajusta se quiseres.'}
-        </p>
-      </fieldset>
 
       <div className="flex items-center justify-between gap-3 border border-line-2 bg-s-low px-3 py-3">
         <span className="micro">Impermeável</span>

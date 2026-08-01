@@ -23,7 +23,8 @@ const TECIDO_QUENTE = /\blas?\b|flanela/
 /**
  * Sugestão de warmth a partir da categoria e do tecido: base da categoria,
  * +1 se o tecido tiver lã ou flanela, limitado a 1–5.
- * É só um default — o utilizador pode sempre editar.
+ * Desde a v4 é o único autor do warmth: já não há campo no formulário, por
+ * isso o valor daqui é o que fica guardado (ver ARCHITECTURE.md → v4).
  */
 export function warmthSugerido(categoria: Categoria, tecido: string): Warmth {
   const bonus = TECIDO_QUENTE.test(normalizar(tecido)) ? 1 : 0

@@ -274,11 +274,17 @@ export async function importarTudo(ficheiro: Blob): Promise<ResumoBackup> {
 
   // Converter antes da transação: esperar por promessas de fora do Dexie
   // dentro dela fecha-a antes de tempo.
-  const pecas: Peca[] = backup.dados.pecas.map((peca) => ({
-    ...peca,
-    foto: dataUrlParaBlob(peca.foto),
-    createdAt: paraData(peca.createdAt),
-  }))
+  const pecas: Peca[] = backup.dados.pecas.map((peca) => {
+    // O restauro escreve com `bulkAdd`, que não passa pelas migrações do
+    // schema: um ficheiro exportado antes da v4 ainda traz `cor` e, sem isto,
+    // reporia na base o campo fantasma que a migração v4 foi lá apagar.
+    const { cor: _fora, ...resto } = peca as typeof peca & { cor?: string }
+    return {
+      ...resto,
+      foto: dataUrlParaBlob(peca.foto),
+      createdAt: paraData(peca.createdAt),
+    }
+  })
   const outfits: Outfit[] = backup.dados.outfits.map((outfit) => ({
     ...outfit,
     foto: dataUrlParaBlob(outfit.foto),

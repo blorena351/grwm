@@ -58,7 +58,7 @@ export function PecaPicker({ pecas, selecionados, onToggle }: Props) {
       <SearchInput
         valor={busca}
         onChange={setBusca}
-        placeholder="Nome, cor, marca ou tecido"
+        placeholder="Nome, marca ou tecido"
       />
 
       <div className="sem-scrollbar -mx-5 flex gap-2 overflow-x-auto px-5">

@@ -18,7 +18,6 @@ function peca(over: Partial<Peca> = {}): Peca {
   return {
     foto: new Blob(),
     categoria: 'casaco',
-    cor: 'Preto',
     tecido: 'Algodão',
     marca: '',
     tags: [],
