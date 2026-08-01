@@ -32,6 +32,7 @@ interface Peca {
   tecido: string;
   marca: string;
   tags: string[];             // v2 — estilo & ocasião ("Casual", "Formal", …); default []
+  cuidados?: Cuidados;        // v4 — símbolos da etiqueta; campo não indexado, sem migração
   warmth: 1 | 2 | 3 | 4 | 5;  // default derivado de categoria+tecido, editável
   waterproof: boolean;
   notas?: string;
@@ -39,6 +40,16 @@ interface Peca {
 }
 
 type Ocasiao = "casual" | "desporto" | "evento" | "formal";  // v3
+
+// v4 — símbolos de conservação têxtil (ISO 3758), como vêm na etiqueta.
+// Todos opcionais: preenche-se só o que a etiqueta diz.
+interface Cuidados {
+  lavagem?: "nao-lavar" | "mao" | "30" | "40" | "60" | "95";
+  branqueamento?: "permitido" | "sem-cloro" | "nao";
+  secagem?: "maquina-baixa" | "maquina-normal" | "nao-maquina" | "estender";
+  ferro?: "baixa" | "media" | "alta" | "nao";
+  limpezaSeco?: "profissional" | "nao";
+}
 
 interface Outfit {
   id?: number;

@@ -35,6 +35,7 @@ const peca = (over: Partial<Peca> = {}): Peca => ({
   tecido: 'lã',
   marca: 'Uniqlo',
   tags: ['Casual'],
+  cuidados: { lavagem: '30', ferro: 'baixa', limpezaSeco: 'nao' },
   warmth: 4,
   waterproof: false,
   createdAt: new Date('2026-07-20T10:00:00.000Z'),
@@ -182,6 +183,14 @@ describe('round-trip exportar → importar', () => {
     expect(restaurada).toBeDefined()
     expect(restaurada?.nome).toBe('Camisola de lã')
     expect(restaurada?.tags).toEqual(['Casual'])
+    // Os símbolos da etiqueta viajam no ficheiro como qualquer outro campo —
+    // são texto, não precisam de conversão, mas se alguém partir isso a peça
+    // volta sem os cuidados e ninguém dá por ela.
+    expect(restaurada?.cuidados).toEqual({
+      lavagem: '30',
+      ferro: 'baixa',
+      limpezaSeco: 'nao',
+    })
     expect(restaurada?.warmth).toBe(4)
     expect(restaurada?.createdAt).toBeInstanceOf(Date)
     expect(restaurada?.createdAt.toISOString()).toBe('2026-07-20T10:00:00.000Z')
@@ -212,6 +221,19 @@ describe('round-trip exportar → importar', () => {
     expect(checkinRestaurado.criadoEm.toISOString()).toBe(
       '2026-07-26T07:30:00.000Z',
     )
+  })
+
+  it('deixa sem cuidados a peça que os não tem', async () => {
+    // `cuidados` é opcional e não indexado: as peças antigas atravessam o
+    // backup sem ele, e ninguém lhes inventa uns.
+    const id = await db.pecas.add(peca({ cuidados: undefined }))
+    const ficheiro = await exportarTudo()
+    await db.pecas.clear()
+    await importarTudo(ficheiro)
+
+    const restaurada = await db.pecas.get(id)
+    expect(restaurada).toBeDefined()
+    expect(restaurada?.cuidados).toBeUndefined()
   })
 
   it('guarda os vários check-ins do mesmo dia', async () => {

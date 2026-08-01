@@ -1,16 +1,22 @@
 import { useState } from 'react'
 import { PhotoInput } from '../../components/PhotoInput'
 import { Simbolo } from '../../components/Simbolo'
+import { SimboloCuidado } from '../../components/cuidados/SimboloCuidado'
 import { TagChips } from '../../components/TagChips'
 import {
   CATEGORIAS,
   CATEGORIA_LABELS,
+  FAMILIAS_CUIDADOS,
   TAGS_SUGERIDAS,
   type Categoria,
+  type Cuidados,
+  type FamiliaCuidado,
   type Peca,
+  type ValorCuidado,
   type Warmth,
 } from '../../types'
 import { CORES, corDoSwatch } from './cores'
+import { normalizarCuidados, type EscolhasCuidados } from './cuidados'
 import { warmthSugerido } from './warmth'
 
 const WARMTH_VALORES: Warmth[] = [1, 2, 3, 4, 5]
@@ -25,6 +31,9 @@ export interface DadosPeca {
   tecido: string
   marca: string
   tags: string[]
+  /** `undefined` quando nenhuma família foi preenchida — a peça fica sem o
+      campo em vez de ficar com um `{}` na base. */
+  cuidados: Cuidados | undefined
   warmth: Warmth
   waterproof: boolean
   notas: string
@@ -62,6 +71,9 @@ export function PecaForm({
   const [tecido, setTecido] = useState(peca?.tecido ?? '')
   const [marca, setMarca] = useState(peca?.marca ?? '')
   const [tags, setTags] = useState<string[]>(peca?.tags ?? [])
+  const [cuidados, setCuidados] = useState<EscolhasCuidados>(
+    peca?.cuidados ?? {},
+  )
   const [warmth, setWarmth] = useState<Warmth>(
     peca?.warmth ?? warmthSugerido('top', ''),
   )
@@ -103,6 +115,15 @@ export function PecaForm({
     )
   }
 
+  /** Uma escolha por família, e tocar na escolhida limpa-a: a etiqueta pode
+      não dizer nada sobre esta família. */
+  function alternarCuidado(familia: FamiliaCuidado, valor: ValorCuidado) {
+    setCuidados((atuais) => ({
+      ...atuais,
+      [familia]: atuais[familia] === valor ? undefined : valor,
+    }))
+  }
+
   function submeter(e: React.FormEvent) {
     e.preventDefault()
     if (!foto) return
@@ -114,6 +135,7 @@ export function PecaForm({
       tecido: tecido.trim(),
       marca: marca.trim(),
       tags,
+      cuidados: normalizarCuidados(cuidados),
       warmth,
       waterproof,
       notas: notas.trim(),
@@ -238,6 +260,56 @@ export function PecaForm({
           }}
         />
       </fieldset>
+
+      <section className="flex flex-col gap-5 border-t border-line-2 pt-5">
+        <div className="flex flex-col gap-1.5">
+          <span className="micro">Cuidados</span>
+          <p className="text-[12px] leading-4 text-ink-2">
+            Copia os símbolos da etiqueta da peça. Deixa em branco as famílias
+            que a etiqueta não referir — toca outra vez para limpar.
+          </p>
+        </div>
+
+        {FAMILIAS_CUIDADOS.map((familia) => (
+          <fieldset key={familia.chave} className="flex flex-col gap-2">
+            <legend className="micro">{familia.titulo}</legend>
+            <div className="grid grid-cols-2 gap-2">
+              {familia.opcoes.map((opcao) => {
+                const ativa = cuidados[familia.chave] === opcao.valor
+                return (
+                  <button
+                    key={opcao.valor}
+                    type="button"
+                    aria-pressed={ativa}
+                    // O rótulo curto usa abreviaturas e o símbolo `°`; quando
+                    // a opção traz `aria`, é essa a versão que se ouve.
+                    aria-label={opcao.aria}
+                    onClick={() => alternarCuidado(familia.chave, opcao.valor)}
+                    className={`flex items-center gap-2.5 border px-2.5 py-2.5 text-left transition-colors ${
+                      ativa
+                        ? 'border-ink bg-ink text-bg'
+                        : 'border-line-2 bg-bg text-ink hover:bg-s-low'
+                    }`}
+                  >
+                    {/* O símbolo já se anuncia sozinho; aqui o rótulo em texto
+                        está ao lado, e ouvir as duas coisas seria repetição. */}
+                    <span aria-hidden="true" className="shrink-0">
+                      <SimboloCuidado
+                        familia={familia.chave}
+                        valor={opcao.valor}
+                        className="text-[26px]"
+                      />
+                    </span>
+                    <span className="text-[11px] leading-[14px] font-medium tracking-[0.04em] uppercase">
+                      {opcao.label}
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
+          </fieldset>
+        ))}
+      </section>
 
       <fieldset className="flex flex-col gap-2">
         <legend className="micro">Warmth (1 fresco → 5 muito quente)</legend>

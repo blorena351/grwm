@@ -1,9 +1,11 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Simbolo } from '../../components/Simbolo'
+import { SimboloCuidado } from '../../components/cuidados/SimboloCuidado'
 import { descreverOcasioes } from '../../lib/ocasioes'
 import { usePhotoUrl } from '../../services/photos'
 import { CATEGORIA_LABELS, type Outfit, type Peca } from '../../types'
+import { cuidadosPreenchidos } from './cuidados'
 
 interface DadoProps {
   label: string
@@ -100,6 +102,7 @@ export function PecaDetalhe({
 }: Props) {
   const url = usePhotoUrl(peca.foto)
   const [aConfirmarApagar, setAConfirmarApagar] = useState(false)
+  const cuidados = cuidadosPreenchidos(peca.cuidados)
   // Sem nome, a categoria é o melhor identificador que temos (como no cartão).
   const titulo = peca.nome?.trim() || CATEGORIA_LABELS[peca.categoria]
 
@@ -156,6 +159,50 @@ export function PecaDetalhe({
           </div>
         </div>
       )}
+
+      {/* Depois da identidade da peça (foto, nome, ficha, tags) e antes das
+          notas e dos outfits: os cuidados são consulta frequente — "posso
+          meter isto na máquina a 40?" — mas quem abre a peça procura primeiro
+          reconhecê-la. Fica a um scroll curto, logo abaixo do tecido, que é o
+          dado com que se lê. */}
+      <section className="flex flex-col gap-3 border-t border-line-2 pt-5">
+        <h2 className="micro">Cuidados</h2>
+
+        {cuidados.length === 0 ? (
+          <p className="text-[13px] leading-relaxed text-ink-2">
+            Sem símbolos da etiqueta.{' '}
+            <button
+              type="button"
+              onClick={onEditar}
+              className="btn-discreto text-ink"
+            >
+              Copiar da etiqueta
+            </button>
+          </p>
+        ) : (
+          <ul className="flex flex-wrap gap-x-3 gap-y-4">
+            {cuidados.map(({ familia, valor, label }) => (
+              <li
+                key={familia}
+                className="flex w-[96px] flex-col items-center gap-1.5 text-center"
+              >
+                {/* O rótulo está aqui por baixo — o símbolo não se anuncia
+                    outra vez. */}
+                <span aria-hidden="true" className="text-ink">
+                  <SimboloCuidado
+                    familia={familia}
+                    valor={valor}
+                    className="text-[34px]"
+                  />
+                </span>
+                <span className="text-[11px] leading-[14px] font-medium tracking-[0.04em] text-ink-2 uppercase">
+                  {label}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {peca.notas?.trim() && (
         <div className="flex flex-col gap-2">

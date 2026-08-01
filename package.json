@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "icones": "python3 scripts/subset-icones.py"
+    "icones": "python3 scripts/subset-icones.py",
+    "preview:cuidados": "node scripts/preview-cuidados.mjs"
   },
   "dependencies": {
     "@fontsource/space-grotesk": "^5.3.0",

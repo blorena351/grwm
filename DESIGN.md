@@ -72,6 +72,16 @@ Dexie **version(2)** com upgrade (dados existentes do Bruno têm de sobreviver):
 - **Outfits**: pesquisa + filtro por tags das peças; cartão 3/4 com coração (canto sup. dir., fundo `bg/90` border `line`), contagem "N PEÇAS", chips com nomes das peças; favoritos primeiro.
 - **Viagens**: form destino/datas com ícones e border-bottom; **cartão de previsão invertido** (fundo `ink`, texto `bg`): destino + intervalo, temperatura média em display, frase-resumo derivada da previsão (regras simples: chuva → "leva impermeável"; amplitude térmica > 8° → "camadas"; calor → "leve"), e fila horizontal de mini-cartões por dia (dia da semana, ícone, temperatura); mala como **checklist interativo** (check_box symbols, linha `s` com hover `s-high`, contagem "usada em N looks" como detalhe) + botão dashed ADICIONAR ITEM; looks planeados em grelha com badge "DIA N — data" sobre a foto.
 
+## Símbolos de conservação (v4)
+
+Os símbolos de etiqueta (ISO 3758 — tina, triângulo, quadrado, ferro, círculo) **não existem no Material Symbols** e têm de ser desenhados como SVG próprios em `src/components/cuidados/`. São formas geométricas monocromáticas a traço — nasceram para esta linguagem visual.
+
+Regras de desenho: `viewBox="0 0 24 24"`, traço `currentColor`, `stroke-width` 1.5 (a condizer com o `wght 300` dos Material Symbols), `fill="none"` exceto onde o símbolo o exige (pontos do ferro/secagem são preenchidos), `stroke-linecap="square"` (a linguagem é reta). A proibição é sempre a **cruz sobre o símbolo**, como na norma — nunca uma variante inventada.
+
+Acessibilidade: cada símbolo tem `role="img"` e `aria-label` em PT-PT ("Lavar a 30 graus", "Não passar a ferro"). **O símbolo sozinho nunca chega**: no formulário e no detalhe aparece sempre acompanhado do rótulo em texto, porque nem toda a gente lê a norma de cabeça.
+
+Na **página da peça**: secção "CUIDADOS" com os símbolos escolhidos em linha, cada um com o seu rótulo por baixo em micro-label. Peça sem cuidados preenchidos: linha discreta a convidar a preencher a partir da etiqueta, sem alarmismo. No **formulário**: um grupo por família (Lavagem, Branqueamento, Secagem, Ferro, Limpeza a seco), seleção **única dentro de cada grupo** e reversível (tocar no selecionado limpa) — a etiqueta diz uma coisa por família.
+
 ## Fora de scope (dos mockups, não adaptar)
 
 Avatar/perfil, sino de notificações, "Powered by AI Vision", favoritos dentro do plano de viagem, "Ver Mais Dicas". Não criar UI morta.

@@ -42,10 +42,18 @@ export function PecasPage() {
   async function guardar(dados: DadosPeca) {
     const id = vista.tipo === 'form' ? vista.id : undefined
     if (id !== undefined) {
+      // `cuidados: undefined` é intencional: o Dexie apaga a propriedade, e é
+      // assim que se limpa uma família (ou todas) numa peça já guardada.
       await pecasRepo.update(id, dados)
       setVista({ tipo: 'detalhe', id })
     } else {
-      await pecasRepo.add({ ...dados, createdAt: new Date() })
+      const { cuidados, ...resto } = dados
+      await pecasRepo.add({
+        ...resto,
+        // Numa peça nova, sem cuidados o campo nem chega a existir.
+        ...(cuidados ? { cuidados } : {}),
+        createdAt: new Date(),
+      })
       setVista({ tipo: 'lista' })
     }
   }
