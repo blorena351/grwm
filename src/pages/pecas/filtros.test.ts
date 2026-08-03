@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { Peca } from '../../types'
-import { tagsDisponiveis, temAlgumaTag } from './filtros'
+import type { CategoriaCustom, Peca } from '../../types'
+import { correspondeBusca, tagsDisponiveis, temAlgumaTag } from './filtros'
 
 function peca(campos: Partial<Peca> = {}): Peca {
   return {
@@ -15,6 +15,47 @@ function peca(campos: Partial<Peca> = {}): Peca {
     ...campos,
   }
 }
+
+const polo: CategoriaCustom = {
+  id: 1,
+  nome: 'Pólo',
+  base: 'tshirt',
+  createdAt: new Date(),
+}
+
+describe('correspondeBusca', () => {
+  const dele = peca({ categoria: 'tshirt', categoriaId: 1, nome: 'Riscas' })
+
+  it('termo vazio passa tudo', () => {
+    expect(correspondeBusca(dele, '', [polo])).toBe(true)
+  })
+
+  it('continua a encontrar por nome, marca e tecido', () => {
+    expect(correspondeBusca(dele, 'riscas', [polo])).toBe(true)
+    expect(correspondeBusca(dele, 'uniqlo', [polo])).toBe(true)
+    expect(correspondeBusca(dele, 'algodao', [polo])).toBe(true)
+  })
+
+  it('encontra pelo nome da categoria do utilizador, sem acentos', () => {
+    expect(correspondeBusca(dele, 'polo', [polo])).toBe(true)
+  })
+
+  it('sem categoria do utilizador, procura pelo rótulo da base', () => {
+    expect(correspondeBusca(peca({ categoria: 'calcas' }), 'calcas', [])).toBe(
+      true,
+    )
+  })
+
+  it('uma peça com categoria órfã procura-se pela base, não pelo nome que já não existe', () => {
+    const orfa = peca({ categoria: 'tshirt', categoriaId: 99 })
+    expect(correspondeBusca(orfa, 'polo', [polo])).toBe(false)
+    expect(correspondeBusca(orfa, 't-shirt', [polo])).toBe(true)
+  })
+
+  it('não inventa correspondências', () => {
+    expect(correspondeBusca(dele, 'gabardina', [polo])).toBe(false)
+  })
+})
 
 describe('temAlgumaTag', () => {
   it('sem tags escolhidas, passa tudo', () => {

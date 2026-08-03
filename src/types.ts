@@ -13,6 +13,19 @@ export type Categoria =
   | 'sapatos'
   | 'acessorio'
 
+/**
+ * Categoria criada pelo utilizador (v5). O catálogo base é fechado de
+ * propósito — é ele que alimenta `PESO_CATEGORIA` e `warmthSugerido` — por
+ * isso uma categoria nova não inventa um valor do union: escolhe uma base
+ * ("parecida com…") e o motor continua a ver só categorias que conhece.
+ */
+export interface CategoriaCustom {
+  id?: number
+  nome: string // "Polo" — o que o utilizador vê em toda a UI
+  base: Categoria // "tshirt" — o que o motor vê
+  createdAt: Date
+}
+
 export type Warmth = 1 | 2 | 3 | 4 | 5
 
 /** Símbolos de conservação têxtil (ISO 3758), como vêm na etiqueta.
@@ -34,6 +47,10 @@ export interface Peca {
   foto: Blob // JPEG comprimido, max 1024px lado maior
   nome?: string // "Blusa de Seda Marfim"; fallback na UI: label da categoria
   categoria: Categoria
+  /** v5 — a `CategoriaCustom` escolhida, se houver. Ausente (ou a apontar
+      para uma categoria já apagada) quer dizer "mostra-te pelo rótulo da
+      base"; ver `src/lib/categorias.ts`. */
+  categoriaId?: number
   tecido: string
   marca: string
   tags: string[] // estilo & ocasião ("Casual", "Formal", …); default []

@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Simbolo } from '../../components/Simbolo'
 import { SimboloCuidado } from '../../components/cuidados/SimboloCuidado'
+import { nomeCategoria } from '../../lib/categorias'
 import { descreverOcasioes } from '../../lib/ocasioes'
 import { usePhotoUrl } from '../../services/photos'
-import { CATEGORIA_LABELS, type Outfit, type Peca } from '../../types'
+import type { CategoriaCustom, Outfit, Peca } from '../../types'
 import { cuidadosPreenchidos } from './cuidados'
 
 interface DadoProps {
@@ -70,6 +71,8 @@ function LinhaOutfit({ outfit, onAbrir }: LinhaOutfitProps) {
 
 interface Props {
   peca: Peca
+  /** Categorias do utilizador, para resolver o nome da categoria da peça. */
+  categorias: CategoriaCustom[]
   /** Outfits que usam esta peça, já resolvidos pela página. */
   outfits: Outfit[]
   /** Quantas vezes a peça foi vestida (ver `vezesVestida` em `usos.ts`). */
@@ -82,6 +85,7 @@ interface Props {
 
 export function PecaDetalhe({
   peca,
+  categorias,
   outfits,
   vezesVestida,
   onEditar,
@@ -92,8 +96,11 @@ export function PecaDetalhe({
   const url = usePhotoUrl(peca.foto)
   const [aConfirmarApagar, setAConfirmarApagar] = useState(false)
   const cuidados = cuidadosPreenchidos(peca.cuidados)
+  // A categoria como o utilizador lhe chama ("Polo"); sem categoria dele, o
+  // rótulo da base.
+  const categoria = nomeCategoria(peca, categorias)
   // Sem nome, a categoria é o melhor identificador que temos (como no cartão).
-  const titulo = peca.nome?.trim() || CATEGORIA_LABELS[peca.categoria]
+  const titulo = peca.nome?.trim() || categoria
 
   return (
     <div className="flex flex-col gap-6">
@@ -123,7 +130,7 @@ export function PecaDetalhe({
       <h1 className="titulo-pagina">{titulo}</h1>
 
       <dl className="flex flex-col">
-        <Dado label="Categoria">{CATEGORIA_LABELS[peca.categoria]}</Dado>
+        <Dado label="Categoria">{categoria}</Dado>
         <Dado label="Tecido">{peca.tecido || '—'}</Dado>
         <Dado label="Marca">{peca.marca || '—'}</Dado>
         <Dado label="Impermeável">{peca.waterproof ? 'Sim' : 'Não'}</Dado>

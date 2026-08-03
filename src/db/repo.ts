@@ -1,7 +1,15 @@
 import type { UpdateSpec } from 'dexie'
 import { db } from './schema'
 import { meioDiaLocal } from '../lib/datas'
-import type { CheckIn, ItemMala, Ocasiao, Outfit, Peca, Viagem } from '../types'
+import type {
+  CategoriaCustom,
+  CheckIn,
+  ItemMala,
+  Ocasiao,
+  Outfit,
+  Peca,
+  Viagem,
+} from '../types'
 
 // CRUD simples por entidade. `getAll` devolve sempre por ordem cronológica
 // inversa (mais recente primeiro), que é a ordem que as páginas mostram.
@@ -16,6 +24,46 @@ export const pecasRepo = {
   delete: (id: number) => db.pecas.delete(id),
   getAll: () => db.pecas.orderBy('createdAt').reverse().toArray(),
   getById: (id: number) => db.pecas.get(id),
+}
+
+// Categorias criadas pelo utilizador (v5). A verificação de nome duplicado
+// vive em `nomeDisponivel` (src/lib/categorias.ts) e faz-se antes de chamar
+// `add` — aqui só se escreve.
+export const categoriasRepo = {
+  add: (
+    categoria: Omit<CategoriaCustom, 'id' | 'createdAt'> & { createdAt?: Date },
+  ) =>
+    db.categorias.add({
+      ...categoria,
+      createdAt: categoria.createdAt ?? new Date(),
+    } as CategoriaCustom),
+  update: (id: number, changes: Partial<CategoriaCustom>) =>
+    db.categorias.update(id, changes as UpdateSpec<CategoriaCustom>),
+  getById: (id: number) => db.categorias.get(id),
+
+  /** Por ordem de criação (a mais antiga primeiro) — ao contrário das outras
+      tabelas, que mostram o mais recente no topo. Aqui não é um feed: é uma
+      lista de rótulos, e a ordem só tem de ser estável. */
+  getAll: () => db.categorias.orderBy('createdAt').toArray(),
+
+  /**
+   * Apaga a categoria e **limpa o `categoriaId` das peças que a usavam** —
+   * elas voltam a mostrar-se pelo rótulo da base. Nunca se apaga uma peça por
+   * causa de uma etiqueta: o utilizador está a desfazer-se de um nome, não de
+   * roupa.
+   *
+   * As duas escritas vão na mesma transação, senão uma falha a meio deixava
+   * peças a apontar para uma categoria que já não existe.
+   */
+  remover: (id: number) =>
+    db.transaction('rw', db.categorias, db.pecas, async () => {
+      await db.pecas
+        .filter((peca) => peca.categoriaId === id)
+        .modify((peca) => {
+          delete peca.categoriaId
+        })
+      await db.categorias.delete(id)
+    }),
 }
 
 export const outfitsRepo = {

@@ -1,7 +1,13 @@
 import Dexie from 'dexie'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { GrwmDB, db } from './schema'
-import { checkinsRepo, outfitsRepo, pecasRepo, viagensRepo } from './repo'
+import {
+  categoriasRepo,
+  checkinsRepo,
+  outfitsRepo,
+  pecasRepo,
+  viagensRepo,
+} from './repo'
 import type { CheckIn, DailyWeather, Outfit, Peca, Viagem } from '../types'
 
 const weather = (date: string): DailyWeather => ({
@@ -60,6 +66,7 @@ beforeEach(async () => {
     db.outfits.clear(),
     db.viagens.clear(),
     db.checkins.clear(),
+    db.categorias.clear(),
   ])
 })
 
@@ -90,6 +97,89 @@ describe('pecasRepo — defaults v2', () => {
     const { tags: _ignorado, ...semTags } = novaPeca()
     const id = await pecasRepo.add(semTags)
     expect((await pecasRepo.getById(id))?.tags).toEqual([])
+  })
+})
+
+describe('categoriasRepo', () => {
+  it('faz add, getById, update e getAll por ordem de criação', async () => {
+    const polo = await categoriasRepo.add({
+      nome: 'Polo',
+      base: 'tshirt',
+      createdAt: new Date('2026-08-01'),
+    })
+    await categoriasRepo.add({
+      nome: 'Gabardina',
+      base: 'casaco',
+      createdAt: new Date('2026-08-02'),
+    })
+
+    expect((await categoriasRepo.getById(polo))?.base).toBe('tshirt')
+    await categoriasRepo.update(polo, { nome: 'Pólo' })
+    expect((await categoriasRepo.getById(polo))?.nome).toBe('Pólo')
+
+    expect((await categoriasRepo.getAll()).map((c) => c.nome)).toEqual([
+      'Pólo',
+      'Gabardina',
+    ])
+  })
+
+  it('carimba a data quando o chamador não a dá', async () => {
+    const antes = Date.now()
+    const id = await categoriasRepo.add({ nome: 'Polo', base: 'tshirt' })
+    const guardada = await categoriasRepo.getById(id)
+    expect(guardada?.createdAt).toBeInstanceOf(Date)
+    expect(guardada!.createdAt.getTime()).toBeGreaterThanOrEqual(antes)
+  })
+
+  // O que nunca pode acontecer: perder roupa por causa de uma etiqueta.
+  it('remover devolve as peças à base sem apagar nenhuma', async () => {
+    const polo = await categoriasRepo.add({ nome: 'Polo', base: 'tshirt' })
+    const outra = await categoriasRepo.add({ nome: 'Gabardina', base: 'casaco' })
+
+    const doPolo = await pecasRepo.add(
+      novaPeca({ nome: 'Lacoste azul', categoria: 'tshirt', categoriaId: polo }),
+    )
+    const tambemDoPolo = await pecasRepo.add(
+      novaPeca({ categoria: 'tshirt', categoriaId: polo }),
+    )
+    const daGabardina = await pecasRepo.add(
+      novaPeca({ categoria: 'casaco', categoriaId: outra }),
+    )
+    const semCategoria = await pecasRepo.add(novaPeca({ categoria: 'calcas' }))
+
+    await categoriasRepo.remover(polo)
+
+    expect(await categoriasRepo.getById(polo)).toBeUndefined()
+    expect(await db.pecas.count()).toBe(4) // nenhuma peça se perdeu
+
+    // As peças da categoria apagada ficam SEM a propriedade (não com
+    // `undefined` lá dentro) e mantêm tudo o resto — em especial a base, que é
+    // o que o motor lê.
+    const peca = await pecasRepo.getById(doPolo)
+    expect(peca).not.toHaveProperty('categoriaId')
+    expect(peca?.nome).toBe('Lacoste azul')
+    expect(peca?.categoria).toBe('tshirt')
+    expect(peca?.warmth).toBe(3)
+    expect(await pecasRepo.getById(tambemDoPolo)).not.toHaveProperty(
+      'categoriaId',
+    )
+
+    // As outras não são tocadas.
+    expect((await pecasRepo.getById(daGabardina))?.categoriaId).toBe(outra)
+    expect(await pecasRepo.getById(semCategoria)).not.toHaveProperty(
+      'categoriaId',
+    )
+    expect(await categoriasRepo.getById(outra)).toBeDefined()
+  })
+
+  it('remover uma categoria sem peças não mexe em nada', async () => {
+    const id = await categoriasRepo.add({ nome: 'Polo', base: 'tshirt' })
+    const pecaId = await pecasRepo.add(novaPeca())
+
+    await categoriasRepo.remover(id)
+
+    expect(await categoriasRepo.getAll()).toEqual([])
+    expect((await pecasRepo.getById(pecaId))?.marca).toBe('x')
   })
 })
 
@@ -249,7 +339,7 @@ const meteo = {
   weatherCode: 1,
 }
 
-describe('migração v1 → v4', () => {
+describe('migração v1 → v5', () => {
   const NOME = 'grwm-teste-migracao'
 
   it('preenche os defaults sem perder os dados existentes', async () => {
@@ -292,7 +382,7 @@ describe('migração v1 → v4', () => {
     // 2. Abrir a mesma base com o schema atual dispara o upgrade.
     const v2 = new GrwmDB(NOME)
     await v2.open()
-    expect(v2.verno).toBe(4)
+    expect(v2.verno).toBe(5)
 
     const peca = await v2.pecas.get(pecaId)
     expect(peca?.tags).toEqual([])
@@ -332,7 +422,7 @@ describe('migração v1 → v4', () => {
 // O salto que interessa agora: a base do Bruno está em v2 (4 peças, 2 outfits
 // e check-ins reais). Tirar a unicidade de `checkins.date` obriga o Dexie a
 // recriar o índice — se algo corresse mal, perdiam-se check-ins.
-describe('migração v2 → v4', () => {
+describe('migração v2 → v5', () => {
   const NOME = 'grwm-teste-migracao-v3'
 
   const abrirV2 = async () => {
@@ -382,7 +472,7 @@ describe('migração v2 → v4', () => {
 
     const v3 = new GrwmDB(NOME)
     await v3.open()
-    expect(v3.verno).toBe(4)
+    expect(v3.verno).toBe(5)
 
     // Nada se perdeu.
     expect(await v3.pecas.count()).toBe(1)
@@ -423,12 +513,12 @@ describe('migração v2 → v4', () => {
     await Dexie.delete(NOME)
   })
 
-  it('uma base nova nasce em v4 e reabri-la não mexe no que lá está', async () => {
+  it('uma base nova nasce em v5 e reabri-la não mexe no que lá está', async () => {
     await Dexie.delete(NOME)
 
     const primeira = new GrwmDB(NOME)
     await primeira.open()
-    expect(primeira.verno).toBe(4)
+    expect(primeira.verno).toBe(5)
     const id = await primeira.checkins.add({
       date: '2026-07-22',
       outfitId: null,
@@ -453,7 +543,7 @@ describe('migração v2 → v4', () => {
 // volta a viajar em cada backup) e mais nada é tocado — em especial o `warmth`,
 // que pode ter sido afinado à mão no formulário antigo e só é recalculado
 // quando a peça for editada e guardada.
-describe('migração v3 → v4', () => {
+describe('migração v3 → v5', () => {
   const NOME = 'grwm-teste-migracao-v4'
   const V3_CHECKINS = '++id, date, outfitId, criadoEm'
 
@@ -511,7 +601,7 @@ describe('migração v3 → v4', () => {
 
     const v4 = new GrwmDB(NOME)
     await v4.open()
-    expect(v4.verno).toBe(4)
+    expect(v4.verno).toBe(5)
 
     // Nenhuma peça se perdeu pelo caminho.
     expect(await v4.pecas.count()).toBe(2)
@@ -579,6 +669,109 @@ describe('migração v3 → v4', () => {
     const peca = await segunda.pecas.get(pecaId)
     expect(peca).not.toHaveProperty('cor')
     expect(peca?.marca).toBe('Levis')
+    segunda.close()
+    await Dexie.delete(NOME)
+  })
+})
+
+// A v5 só acrescenta uma tabela: não há migração de dados, e é isso mesmo que
+// tem de ficar provado. As peças do guarda-roupa real ficam sem `categoriaId`
+// — que já quer dizer "mostra-te pelo rótulo da base" — e ninguém lhes inventa
+// uma categoria.
+describe('migração v4 → v5', () => {
+  const NOME = 'grwm-teste-migracao-v5'
+  const V3_CHECKINS = '++id, date, outfitId, criadoEm'
+
+  /** Base tal como ficou depois da v4 (a v4 não mexeu em índices). */
+  const abrirV4 = async () => {
+    const v4 = new Dexie(NOME)
+    v4.version(1).stores(V1_STORES)
+    v4.version(2).stores({ pecas: V2_PECAS })
+    v4.version(3).stores({ checkins: V3_CHECKINS })
+    v4.version(4).stores({})
+    await v4.open()
+    return v4
+  }
+
+  it('acrescenta a tabela de categorias sem tocar nas peças', async () => {
+    await Dexie.delete(NOME)
+
+    const v4 = await abrirV4()
+    const pecaId = (await v4.table('pecas').add({
+      foto: new Blob(['x']),
+      nome: 'Camisola de lã',
+      categoria: 'camisola',
+      tecido: 'lã',
+      marca: 'Uniqlo',
+      tags: ['Casual'],
+      cuidados: { lavagem: '30' },
+      warmth: 2,
+      waterproof: false,
+      createdAt: new Date('2026-05-02'),
+    })) as number
+    const outfitId = (await v4.table('outfits').add({
+      foto: new Blob(['x']),
+      nome: 'sexta-feira',
+      pecaIds: [pecaId],
+      favorito: true,
+      ocasioes: ['formal'],
+      createdAt: new Date('2026-05-04'),
+    })) as number
+    v4.close()
+
+    const v5 = new GrwmDB(NOME)
+    await v5.open()
+    expect(v5.verno).toBe(5)
+
+    // A tabela nova existe e nasce vazia.
+    expect(await v5.categorias.count()).toBe(0)
+
+    // A peça fica exatamente como estava — sem `categoriaId` inventado.
+    const peca = await v5.pecas.get(pecaId)
+    expect(peca).not.toHaveProperty('categoriaId')
+    expect(peca?.nome).toBe('Camisola de lã')
+    expect(peca?.categoria).toBe('camisola')
+    expect(peca?.tags).toEqual(['Casual'])
+    expect(peca?.cuidados).toEqual({ lavagem: '30' })
+    expect(peca?.warmth).toBe(2)
+    expect(peca?.foto).toBeInstanceOf(Blob)
+    expect((await v5.outfits.get(outfitId))?.ocasioes).toEqual(['formal'])
+
+    // Os índices antigos sobreviveram e os novos ficam utilizáveis.
+    expect(await v5.pecas.where('tags').equals('Casual').count()).toBe(1)
+    const polo = await v5.categorias.add({
+      nome: 'Polo',
+      base: 'tshirt',
+      createdAt: new Date('2026-08-02'),
+    })
+    expect(await v5.categorias.where('base').equals('tshirt').count()).toBe(1)
+    expect((await v5.categorias.where('nome').equals('Polo').first())?.id).toBe(
+      polo,
+    )
+
+    // A ligação peça → categoria escreve-se e lê-se depois da migração.
+    await v5.pecas.update(pecaId, { categoriaId: polo })
+    expect((await v5.pecas.get(pecaId))?.categoriaId).toBe(polo)
+
+    v5.close()
+    await Dexie.delete(NOME)
+  })
+
+  it('reabrir a base já em v5 não perde as categorias', async () => {
+    await Dexie.delete(NOME)
+
+    const primeira = new GrwmDB(NOME)
+    await primeira.open()
+    const id = await primeira.categorias.add({
+      nome: 'Polo',
+      base: 'tshirt',
+      createdAt: new Date('2026-08-02'),
+    })
+    primeira.close()
+
+    const segunda = new GrwmDB(NOME)
+    await segunda.open()
+    expect((await segunda.categorias.get(id))?.nome).toBe('Polo')
     segunda.close()
     await Dexie.delete(NOME)
   })

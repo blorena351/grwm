@@ -96,8 +96,8 @@ export function CopiaDeSeguranca() {
       <h2 className="micro text-ink">Cópia de segurança</h2>
 
       <p className="text-[13px] leading-relaxed text-ink-2">
-        Um ficheiro com tudo — peças, outfits, viagens e fotos. Guarda-o onde
-        costumas guardar as tuas coisas.
+        Um ficheiro com tudo — peças, outfits, viagens, categorias e fotos.
+        Guarda-o onde costumas guardar as tuas coisas.
       </p>
 
       <div className="flex flex-col gap-2">
@@ -166,9 +166,14 @@ export function CopiaDeSeguranca() {
             </div>
           </dl>
 
+          {/* As categorias criadas pelo utilizador também são apagadas e
+              repostas pelas da cópia, mas não entram nas contagens acima
+              (`Contagens` não as conta). Dizê-lo aqui é a diferença entre uma
+              lista completa e uma lista que engana. */}
           <p className="text-[13px] leading-relaxed text-bg/70">
             Isto é um restauro, não uma junção: o que está aqui é substituído
-            pelo que está na cópia. Esta acção não pode ser desfeita.
+            pelo que está na cópia — incluindo as categorias que criaste, que
+            não entram nas contagens acima. Esta acção não pode ser desfeita.
           </p>
 
           <div className="flex gap-2">

@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import { Simbolo } from '../../components/Simbolo'
+import { Categorias } from './Categorias'
 import { CopiaDeSeguranca } from './CopiaDeSeguranca'
 import { OsTeusDados } from './OsTeusDados'
 import { ProtecaoDispositivo } from './ProtecaoDispositivo'
@@ -19,6 +20,7 @@ export function DefinicoesPage() {
       </header>
 
       <OsTeusDados />
+      <Categorias />
       <CopiaDeSeguranca />
       <ProtecaoDispositivo />
     </div>

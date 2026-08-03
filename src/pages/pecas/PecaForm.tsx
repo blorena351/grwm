@@ -8,11 +8,17 @@ import {
   FAMILIAS_CUIDADOS,
   TAGS_SUGERIDAS,
   type Categoria,
+  type CategoriaCustom,
   type Cuidados,
   type FamiliaCuidado,
   type Peca,
   type ValorCuidado,
 } from '../../types'
+import {
+  chaveCategoria,
+  nomeDisponivel,
+  opcoesCategoria,
+} from '../../lib/categorias'
 import { normalizarCuidados, type EscolhasCuidados } from './cuidados'
 
 const CAMPO = 'campo'
@@ -24,7 +30,10 @@ const CAMPO = 'campo'
 export interface DadosPeca {
   foto: Blob
   nome: string
+  /** A base — o que o motor vê. Numa categoria do utilizador é a base dela. */
   categoria: Categoria
+  /** v5 — a categoria do utilizador escolhida; `undefined` numa base. */
+  categoriaId: number | undefined
   tecido: string
   marca: string
   tags: string[]
@@ -38,18 +47,29 @@ export interface DadosPeca {
 interface Props {
   /** Preenchido em modo de edição. */
   peca?: Peca
+  /** Categorias criadas pelo utilizador, para o seletor. */
+  categorias: CategoriaCustom[]
   /** Tags já usadas no catálogo, para juntar às sugeridas. */
   tagsConhecidas?: string[]
+  /** Cria a categoria e devolve o id — quem escreve na base é a página. */
+  onCriarCategoria: (nome: string, base: Categoria) => Promise<number>
   onGuardar: (dados: DadosPeca) => void
   onCancelar: () => void
 }
+
+/** Porque é que uma categoria nova precisa de dizer com qual se parece. Sem
+    isto o utilizador não tem como adivinhar o que a app faz com a resposta. */
+const PORQUE_PARECIDA =
+  'A app usa a categoria parecida para saber o peso da peça nas sugestões.'
 
 // Apagar não vive aqui: é uma acção sobre a peça, não sobre o formulário, e
 // mora no detalhe (como nos outfits), onde o aviso de quantos outfits a usam
 // tem a lista deles à vista.
 export function PecaForm({
   peca,
+  categorias,
   tagsConhecidas = [],
+  onCriarCategoria,
   onGuardar,
   onCancelar,
 }: Props) {
@@ -57,7 +77,14 @@ export function PecaForm({
 
   const [foto, setFoto] = useState<Blob | null>(peca?.foto ?? null)
   const [nome, setNome] = useState(peca?.nome ?? '')
-  const [categoria, setCategoria] = useState<Categoria>(peca?.categoria ?? 'top')
+  // A escolha guarda-se pela `chave` da opção (`base:tshirt` / `custom:3`) e
+  // não pela categoria: é o que distingue "T-shirt" de um "Polo" que assenta
+  // nela. Numa peça já guardada, a mesma função que resolve o filtro decide a
+  // pré-selecção — uma peça com `categoriaId` órfão cai na base nos dois
+  // sítios.
+  const [chave, setChave] = useState(() =>
+    peca ? chaveCategoria(peca, categorias) : 'base:top',
+  )
   const [tecido, setTecido] = useState(peca?.tecido ?? '')
   const [marca, setMarca] = useState(peca?.marca ?? '')
   const [tags, setTags] = useState<string[]>(peca?.tags ?? [])
@@ -67,9 +94,59 @@ export function PecaForm({
   const [waterproof, setWaterproof] = useState(peca?.waterproof ?? false)
   const [notas, setNotas] = useState(peca?.notas ?? '')
 
+  // Formulário inline da categoria nova. Fechado por omissão: quem cataloga
+  // uma peça normal nem precisa de saber que isto existe.
+  const [aCriarCategoria, setACriarCategoria] = useState(false)
+  const [nomeNovo, setNomeNovo] = useState('')
+  const [baseNova, setBaseNova] = useState<Categoria>('top')
+  const [recusa, setRecusa] = useState<string | null>(null)
+
+  const opcoes = opcoesCategoria(categorias)
+  const opcoesBase = opcoes.filter((o) => !o.custom)
+  const opcoesMinhas = opcoes.filter((o) => o.custom)
+  // Uma chave que já não resolve (categoria apagada noutro separador) cai na
+  // primeira opção em vez de deixar o formulário sem categoria.
+  const escolhida = opcoes.find((o) => o.chave === chave) ?? opcoes[0]
+
   const universoTags = [
     ...new Set([...TAGS_SUGERIDAS, ...tagsConhecidas, ...tags]),
   ]
+
+  function fecharCategoriaNova() {
+    setACriarCategoria(false)
+    setNomeNovo('')
+    setRecusa(null)
+  }
+
+  /** Cria a categoria e deixa-a escolhida para esta peça — foi para isso que
+      o utilizador a criou. */
+  async function criarCategoria() {
+    const limpo = nomeNovo.trim()
+    if (limpo === '') {
+      setRecusa('Escreve o nome da categoria.')
+      return
+    }
+    // `nomeDisponivel` recusa por dois motivos diferentes e o utilizador tem
+    // de saber qual: contra uma lista vazia só sobra a colisão com a app.
+    if (!nomeDisponivel(limpo, [])) {
+      setRecusa(`«${limpo}» já é uma categoria da app — escolhe-a na lista.`)
+      return
+    }
+    if (!nomeDisponivel(limpo, categorias)) {
+      setRecusa(`Já tens uma categoria chamada «${limpo}».`)
+      return
+    }
+
+    const id = await onCriarCategoria(limpo, baseNova)
+    // A chave sai da mesma função que a da pré-selecção: o formato de `chave`
+    // é da lib, não daqui.
+    setChave(
+      chaveCategoria({ categoria: baseNova, categoriaId: id }, [
+        { id, nome: limpo, base: baseNova, createdAt: new Date() },
+      ]),
+    )
+    fecharCategoriaNova()
+  }
 
   function alternarTag(tag: string) {
     setTags((atuais) =>
@@ -92,7 +169,9 @@ export function PecaForm({
     onGuardar({
       foto,
       nome: nome.trim(),
-      categoria,
+      // As duas coisas: a base é o que o motor lê, o id é o que a UI mostra.
+      categoria: escolhida.categoria,
+      categoriaId: escolhida.categoriaId,
       tecido: tecido.trim(),
       marca: marca.trim(),
       tags,
@@ -125,20 +204,122 @@ export function PecaForm({
         />
       </label>
 
-      <label className="flex flex-col gap-2">
-        <span className="micro">Categoria</span>
-        <select
-          value={categoria}
-          onChange={(e) => setCategoria(e.target.value as Categoria)}
-          className={CAMPO}
-        >
-          {CATEGORIAS.map((c) => (
-            <option key={c} value={c}>
-              {CATEGORIA_LABELS[c]}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="flex flex-col gap-2">
+        <label className="flex flex-col gap-2">
+          <span className="micro">Categoria</span>
+          <select
+            value={escolhida.chave}
+            onChange={(e) => setChave(e.target.value)}
+            className={CAMPO}
+          >
+            {/* Sem categorias do utilizador a lista fica lisa, como sempre
+                foi. Havendo-as, os dois grupos separam-nas do conjunto da app
+                sem inventar decoração — o `optgroup` é o que o telemóvel já
+                sabe desenhar. */}
+            {opcoesMinhas.length === 0 ? (
+              opcoesBase.map((o) => (
+                <option key={o.chave} value={o.chave}>
+                  {o.label}
+                </option>
+              ))
+            ) : (
+              <>
+                <optgroup label="As tuas categorias">
+                  {opcoesMinhas.map((o) => (
+                    <option key={o.chave} value={o.chave}>
+                      {o.label}
+                    </option>
+                  ))}
+                </optgroup>
+                <optgroup label="Categorias da app">
+                  {opcoesBase.map((o) => (
+                    <option key={o.chave} value={o.chave}>
+                      {o.label}
+                    </option>
+                  ))}
+                </optgroup>
+              </>
+            )}
+          </select>
+        </label>
+
+        {aCriarCategoria ? (
+          <div className="flex flex-col gap-4 border border-line-2 bg-s-low p-3">
+            <label className="flex flex-col gap-2">
+              <span className="micro">Nome da categoria</span>
+              <input
+                value={nomeNovo}
+                onChange={(e) => {
+                  setNomeNovo(e.target.value)
+                  setRecusa(null)
+                }}
+                // Enter aqui cria a categoria; sem isto submetia o formulário
+                // da peça, que é o contrário do que se está a fazer.
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return
+                  e.preventDefault()
+                  void criarCategoria()
+                }}
+                placeholder="Ex. Polo"
+                autoFocus
+                className={CAMPO}
+              />
+            </label>
+
+            <label className="flex flex-col gap-2">
+              <span className="micro">Parecida com</span>
+              <select
+                value={baseNova}
+                onChange={(e) => setBaseNova(e.target.value as Categoria)}
+                className={CAMPO}
+              >
+                {CATEGORIAS.map((c) => (
+                  <option key={c} value={c}>
+                    {CATEGORIA_LABELS[c]}
+                  </option>
+                ))}
+              </select>
+              <span className="text-[12px] leading-4 text-ink-2">
+                {PORQUE_PARECIDA}
+              </span>
+            </label>
+
+            {recusa && (
+              <p
+                role="status"
+                className="border border-line bg-s-high p-2.5 text-[13px] leading-relaxed text-ink"
+              >
+                {recusa}
+              </p>
+            )}
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={fecharCategoriaNova}
+                className="btn-secundario flex-1 py-2.5"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => void criarCategoria()}
+                className="btn-primario flex-1 py-2.5"
+              >
+                Criar
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setACriarCategoria(true)}
+            className="btn-discreto self-start"
+          >
+            + Nova categoria
+          </button>
+        )}
+      </div>
 
       <label className="flex flex-col gap-2">
         <span className="micro">Tecido</span>

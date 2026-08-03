@@ -13,7 +13,7 @@ import {
   resumoDoBackup,
 } from './backup'
 import type { Backup } from './backup'
-import type { CheckIn, Outfit, Peca, Viagem } from '../types'
+import type { CategoriaCustom, CheckIn, Outfit, Peca, Viagem } from '../types'
 
 /** Bytes reconhecíveis (cabeçalho JPEG + lixo) para provar que a foto
     atravessa o base64 sem se alterar. */
@@ -79,14 +79,24 @@ const checkin = (over: Partial<CheckIn> = {}): CheckIn => ({
   ...over,
 })
 
-/** Semeia um catálogo pequeno mas ligado: o outfit aponta para a peça e a
-    viagem tem essa peça na mala. */
+const categoriaCustom = (
+  over: Partial<CategoriaCustom> = {},
+): CategoriaCustom => ({
+  nome: 'Gola alta',
+  base: 'camisola',
+  createdAt: new Date('2026-07-19T10:00:00.000Z'),
+  ...over,
+})
+
+/** Semeia um catálogo pequeno mas ligado: o outfit aponta para a peça, a
+    viagem tem essa peça na mala e a peça está numa categoria do utilizador. */
 async function semear() {
-  const pecaId = await db.pecas.add(peca())
+  const categoriaId = await db.categorias.add(categoriaCustom())
+  const pecaId = await db.pecas.add(peca({ categoriaId }))
   const outfitId = await db.outfits.add(outfit({ pecaIds: [pecaId] }))
   await db.viagens.add(viagem({ mala: [{ pecaId, feito: true }] }))
   await db.checkins.add(checkin({ outfitId }))
-  return { pecaId, outfitId }
+  return { pecaId, outfitId, categoriaId }
 }
 
 const ficheiroJSON = (conteudo: unknown) =>
@@ -103,6 +113,7 @@ beforeEach(async () => {
     db.outfits.clear(),
     db.viagens.clear(),
     db.checkins.clear(),
+    db.categorias.clear(),
   ])
 })
 
@@ -152,13 +163,14 @@ describe('exportarTudo', () => {
       outfits: [],
       viagens: [],
       checkins: [],
+      categorias: [],
     })
   })
 })
 
 describe('round-trip exportar → importar', () => {
   it('devolve os dados iguais, fotos incluídas', async () => {
-    const { pecaId, outfitId } = await semear()
+    const { pecaId, outfitId, categoriaId } = await semear()
     const ficheiro = await exportarTudo()
 
     // Apagar tudo simula o dispositivo novo (ou o browser limpo).
@@ -220,6 +232,19 @@ describe('round-trip exportar → importar', () => {
     expect(checkinRestaurado.criadoEm.toISOString()).toBe(
       '2026-07-26T07:30:00.000Z',
     )
+
+    // Campos v5: sem a tabela de categorias no ficheiro, restaurar num
+    // telemóvel novo devolvia todas as peças aos rótulos base — e o utilizador
+    // via o guarda-roupa renomeado sem perceber porquê.
+    const categoriaRestaurada = await db.categorias.get(categoriaId)
+    expect(categoriaRestaurada?.nome).toBe('Gola alta')
+    expect(categoriaRestaurada?.base).toBe('camisola')
+    expect(categoriaRestaurada?.createdAt).toBeInstanceOf(Date)
+    expect(categoriaRestaurada?.createdAt.toISOString()).toBe(
+      '2026-07-19T10:00:00.000Z',
+    )
+    // O id é preservado, senão a ligação da peça apontava para o vazio.
+    expect(restaurada?.categoriaId).toBe(categoriaId)
   })
 
   it('deixa sem cuidados a peça que os não tem', async () => {
@@ -373,6 +398,61 @@ describe('ficheiro anterior à v4', () => {
     expect(restaurada?.tags).toEqual(['Casual'])
     expect(restaurada?.warmth).toBe(4)
     expect(restaurada?.foto).toBeInstanceOf(Blob)
+  })
+})
+
+describe('ficheiro anterior à v5', () => {
+  it('restaura-se sem a lista de categorias — as peças ficam pela base', async () => {
+    // Os backups que o Bruno já tem guardados não têm `categorias`. Exigi-la
+    // tornaria esses ficheiros irrecuperáveis.
+    const ficheiroV4 = ficheiroJSON({
+      versao: VERSAO_BACKUP,
+      schemaDexie: 4,
+      exportadoEm: '2026-07-01T10:00:00.000Z',
+      dados: {
+        pecas: [
+          {
+            id: 7,
+            foto: await blobParaDataUrl(foto()),
+            nome: 'Camisola de lã',
+            categoria: 'camisola',
+            tecido: 'lã',
+            marca: 'Uniqlo',
+            tags: ['Casual'],
+            warmth: 4,
+            waterproof: false,
+            createdAt: '2026-07-20T10:00:00.000Z',
+          },
+        ],
+        outfits: [],
+        viagens: [],
+        checkins: [],
+      },
+    })
+
+    await importarTudo(ficheiroV4)
+
+    const restaurada = await db.pecas.get(7)
+    expect(restaurada?.nome).toBe('Camisola de lã')
+    // Sem `categoriaId` — que já quer dizer "mostra-te pelo rótulo da base".
+    expect(restaurada).not.toHaveProperty('categoriaId')
+    expect(await db.categorias.count()).toBe(0)
+  })
+
+  it('substitui as categorias em vez de as juntar', async () => {
+    await semear()
+    const ficheiro = await exportarTudo()
+
+    // Estado diferente no "outro dispositivo".
+    await db.categorias.clear()
+    await db.categorias.add(categoriaCustom({ nome: 'Polo', base: 'tshirt' }))
+    await db.categorias.add(categoriaCustom({ nome: 'Gabardina', base: 'casaco' }))
+
+    await importarTudo(ficheiro)
+
+    expect((await db.categorias.toArray()).map((c) => c.nome)).toEqual([
+      'Gola alta',
+    ])
   })
 })
 

@@ -8,21 +8,23 @@
  *
  * Formato (ver ARCHITECTURE.md → "Cópia de segurança"):
  *
- *     { versao: 1, schemaDexie: 3, exportadoEm: ISO, dados: { pecas, outfits,
- *       viagens, checkins } }
+ *     { versao: 1, schemaDexie: 5, exportadoEm: ISO, dados: { pecas, outfits,
+ *       viagens, checkins, categorias } }
  *
  * As fotos são Blobs; em JSON viajam como data URL base64. As datas viajam
  * como ISO e voltam a ser `Date` no restauro.
  *
  * O formato do ficheiro continua na versão 1: os campos da v3 (`ocasioes`,
  * `criadoEm`) são acrescentos, e um ficheiro exportado antes deles ainda serve
- * — no restauro ganham os mesmos defaults da migração do schema.
+ * — no restauro ganham os mesmos defaults da migração do schema. O mesmo vale
+ * para a lista `categorias` da v5: um ficheiro sem ela restaura-se na mesma
+ * (fica sem categorias do utilizador, e as peças mostram-se pela base).
  *
  * Restaurar **substitui** — não junta. Ver ARCHITECTURE.md para o porquê.
  */
 import { db } from '../db/schema'
 import { meioDiaLocal } from './datas'
-import type { CheckIn, Outfit, Peca, Viagem } from '../types'
+import type { CategoriaCustom, CheckIn, Outfit, Peca, Viagem } from '../types'
 
 /** Versão do formato do ficheiro (não confundir com a versão do schema
     Dexie, que também vai no ficheiro a título informativo). */
@@ -63,6 +65,7 @@ type ViagemJSON = Omit<Viagem, 'createdAt'> & { createdAt: string }
 type CheckInJSON = Omit<CheckIn, 'criadoEm'> & {
   criadoEm?: string // ausente nos ficheiros anteriores à v3
 }
+type CategoriaJSON = Omit<CategoriaCustom, 'createdAt'> & { createdAt: string }
 
 export interface Backup {
   versao: number
@@ -73,6 +76,9 @@ export interface Backup {
     outfits: OutfitJSON[]
     viagens: ViagemJSON[]
     checkins: CheckInJSON[]
+    /** v5 — ausente nos ficheiros anteriores. Sem esta lista, restaurar num
+        telemóvel novo devolvia todas as peças aos rótulos base. */
+    categorias?: CategoriaJSON[]
   }
 }
 
@@ -124,11 +130,12 @@ const paraISO = (valor: Date | string): string =>
 /** Lê tudo o que está guardado e devolve o ficheiro de backup pronto a
     descarregar. */
 export async function exportarTudo(): Promise<Blob> {
-  const [pecas, outfits, viagens, checkins] = await Promise.all([
+  const [pecas, outfits, viagens, checkins, categorias] = await Promise.all([
     db.pecas.toArray(),
     db.outfits.toArray(),
     db.viagens.toArray(),
     db.checkins.toArray(),
+    db.categorias.toArray(),
   ])
 
   const backup: Backup = {
@@ -157,6 +164,10 @@ export async function exportarTudo(): Promise<Blob> {
       checkins: checkins.map((checkin) => ({
         ...checkin,
         criadoEm: paraISO(checkin.criadoEm ?? meioDiaLocal(checkin.date)),
+      })),
+      categorias: categorias.map((categoria) => ({
+        ...categoria,
+        createdAt: paraISO(categoria.createdAt),
       })),
     },
   }
@@ -219,6 +230,9 @@ export async function lerBackup(ficheiro: Blob): Promise<Backup> {
   lista(dados.outfits, 'outfits')
   lista(dados.viagens, 'viagens')
   lista(dados.checkins, 'check-ins')
+  // A lista da v5 só se valida se lá estiver: os ficheiros anteriores não a
+  // têm e continuam a ser bons.
+  if (dados.categorias !== undefined) lista(dados.categorias, 'categorias')
 
   return objeto as unknown as Backup
 }
@@ -305,6 +319,15 @@ export async function importarTudo(ficheiro: Blob): Promise<ResumoBackup> {
     // erro tem de sair como ErroBackup (em português) e não como TypeError.
     criadoEm: paraData(checkin.criadoEm ?? meioDiaLocal(String(checkin.date))),
   }))
+  // Ficheiro anterior à v5: sem categorias do utilizador. As peças que lá
+  // vêm também não têm `categoriaId`, por isso mostram-se pela base — que é o
+  // estado em que essa exportação foi feita.
+  const categorias: CategoriaCustom[] = (backup.dados.categorias ?? []).map(
+    (categoria) => ({
+      ...categoria,
+      createdAt: paraData(categoria.createdAt),
+    }),
+  )
 
   try {
     await db.transaction(
@@ -313,18 +336,23 @@ export async function importarTudo(ficheiro: Blob): Promise<ResumoBackup> {
       db.outfits,
       db.viagens,
       db.checkins,
+      db.categorias,
       async () => {
         await Promise.all([
           db.pecas.clear(),
           db.outfits.clear(),
           db.viagens.clear(),
           db.checkins.clear(),
+          db.categorias.clear(),
         ])
         await Promise.all([
           db.pecas.bulkAdd(pecas),
           db.outfits.bulkAdd(outfits),
           db.viagens.bulkAdd(viagens),
           db.checkins.bulkAdd(checkins),
+          // Os ids são preservados como em todo o lado: `Peca.categoriaId`
+          // liga-se por id e reatribuí-los devolvia as peças à base.
+          db.categorias.bulkAdd(categorias),
         ])
       },
     )

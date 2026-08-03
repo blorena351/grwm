@@ -1,12 +1,13 @@
 import Dexie, { type EntityTable } from 'dexie'
 import { meioDiaLocal } from '../lib/datas'
-import type { CheckIn, Outfit, Peca, Viagem } from '../types'
+import type { CategoriaCustom, CheckIn, Outfit, Peca, Viagem } from '../types'
 
 export class GrwmDB extends Dexie {
   pecas!: EntityTable<Peca, 'id'>
   outfits!: EntityTable<Outfit, 'id'>
   viagens!: EntityTable<Viagem, 'id'>
   checkins!: EntityTable<CheckIn, 'id'>
+  categorias!: EntityTable<CategoriaCustom, 'id'>
 
   constructor(name = 'grwm') {
     super(name)
@@ -97,6 +98,27 @@ export class GrwmDB extends Dexie {
         .modify((peca: Partial<Peca> & { cor?: string }) => {
           delete peca.cor
         })
+    })
+
+    // v5: categorias criadas pelo utilizador.
+    //
+    // Tabela nova e mais nada: **não há migração de dados**. As peças
+    // existentes ficam sem `categoriaId`, o que já significa exatamente o que
+    // tem de significar — "mostra-te pelo rótulo da base". Inventar-lhes uma
+    // categoria do utilizador seria decidir por ele.
+    //
+    // `nome` é indexado para a procura de duplicados, mas **não é único**: a
+    // regra real é "sem duplicados ignorando acentos e maiúsculas" (Polo vs
+    // pólo), que um índice do IndexedDB não sabe exprimir — quem a aplica é
+    // `nomeDisponivel` (src/lib/categorias.ts). Um `&nome` daria uma falsa
+    // sensação de segurança e, pior, faria um restauro rebentar a meio por
+    // causa de dois rótulos parecidos.
+    //
+    // `pecas` NÃO ganha índice em `categoriaId`: o catálogo tem dezenas de
+    // peças, filtram-se em memória como as tags, e redeclarar a tabela obriga
+    // o Dexie a mexer nos índices do guarda-roupa real sem nada a ganhar.
+    this.version(5).stores({
+      categorias: '++id, nome, base, createdAt',
     })
   }
 }

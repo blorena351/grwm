@@ -7,16 +7,16 @@ import { FAB } from '../../components/FAB'
 import { PecaCard } from '../../components/PecaCard'
 import { SearchInput } from '../../components/SearchInput'
 import { TagChips } from '../../components/TagChips'
-import { checkinsRepo, outfitsRepo, pecasRepo } from '../../db/repo'
-import { normalizar } from '../../lib/texto'
 import {
-  CATEGORIAS,
-  CATEGORIA_LABELS,
-  TAGS_SUGERIDAS,
-  type Categoria,
-} from '../../types'
-import { correspondePeca } from '../../lib/pecas'
-import { tagsDisponiveis, temAlgumaTag } from './filtros'
+  categoriasRepo,
+  checkinsRepo,
+  outfitsRepo,
+  pecasRepo,
+} from '../../db/repo'
+import { normalizar } from '../../lib/texto'
+import { TAGS_SUGERIDAS, type Categoria } from '../../types'
+import { categoriasEmUso, chaveCategoria } from '../../lib/categorias'
+import { correspondeBusca, tagsDisponiveis, temAlgumaTag } from './filtros'
 import { PecaDetalhe } from './PecaDetalhe'
 import { PecaForm, type DadosPeca } from './PecaForm'
 import { outfitsComPeca, vezesVestida } from './usos'
@@ -28,17 +28,25 @@ type Vista =
   | { tipo: 'lista' }
   | { tipo: 'detalhe'; id: number }
   | { tipo: 'form'; id?: number }
-type Filtro = Categoria | 'todas'
+/** `todas` ou a `chave` de uma opção (`base:tshirt` / `custom:3`). */
+type Filtro = string
 
 export function PecasPage() {
   const pecas = useLiveQuery(() => pecasRepo.getAll())
   const outfits = useLiveQuery(() => outfitsRepo.getAll())
   const checkins = useLiveQuery(() => checkinsRepo.getAll())
+  const categorias = useLiveQuery(() => categoriasRepo.getAll())
   const navigate = useNavigate()
   const [vista, setVista] = useState<Vista>({ tipo: 'lista' })
   const [busca, setBusca] = useState('')
   const [filtro, setFiltro] = useState<Filtro>('todas')
   const [tagsAtivas, setTagsAtivas] = useState<string[]>([])
+
+  /** Cria a categoria pedida no formulário e devolve o id, para o formulário
+      a deixar escolhida na peça que está a ser criada. */
+  async function criarCategoria(nome: string, base: Categoria) {
+    return categoriasRepo.add({ nome, base })
+  }
 
   async function guardar(dados: DadosPeca) {
     const id = vista.tipo === 'form' ? vista.id : undefined
@@ -50,16 +58,19 @@ export function PecasPage() {
     const warmth = warmthSugerido(dados.categoria, dados.tecido)
     if (id !== undefined) {
       // `cuidados: undefined` é intencional: o Dexie apaga a propriedade, e é
-      // assim que se limpa uma família (ou todas) numa peça já guardada.
+      // assim que se limpa uma família (ou todas) numa peça já guardada. O
+      // mesmo vale para `categoriaId`: voltar a uma categoria da app tem de
+      // apagar o id, senão a peça continuava a mostrar-se pelo nome antigo.
       await pecasRepo.update(id, { ...dados, warmth })
       setVista({ tipo: 'detalhe', id })
     } else {
-      const { cuidados, ...resto } = dados
+      const { cuidados, categoriaId, ...resto } = dados
       await pecasRepo.add({
         ...resto,
         warmth,
         // Numa peça nova, sem cuidados o campo nem chega a existir.
         ...(cuidados ? { cuidados } : {}),
+        ...(categoriaId !== undefined ? { categoriaId } : {}),
         createdAt: new Date(),
       })
       setVista({ tipo: 'lista' })
@@ -84,7 +95,7 @@ export function PecasPage() {
     )
   }
 
-  if (!pecas || !outfits || !checkins) {
+  if (!pecas || !outfits || !checkins || !categorias) {
     return <p className="micro py-10 text-center">A carregar…</p>
   }
 
@@ -93,7 +104,9 @@ export function PecasPage() {
       <PecaForm
         key={vista.id ?? 'nova'}
         peca={pecas.find((p) => p.id === vista.id)}
+        categorias={categorias}
         tagsConhecidas={tagsDisponiveis(pecas, [])}
+        onCriarCategoria={criarCategoria}
         onGuardar={guardar}
         onCancelar={() =>
           setVista(
@@ -114,6 +127,7 @@ export function PecasPage() {
     return (
       <PecaDetalhe
         peca={aberta}
+        categorias={categorias}
         outfits={outfitsComPeca(outfits, id)}
         vezesVestida={vezesVestida(checkins, outfits, id)}
         onEditar={() => setVista({ tipo: 'form', id })}
@@ -128,18 +142,20 @@ export function PecasPage() {
     )
   }
 
-  const categoriasPresentes = CATEGORIAS.filter((c) =>
-    pecas.some((p) => p.categoria === c),
-  )
+  // Bases com peças + todas as do utilizador (mesmo vazias: uma categoria
+  // acabada de criar tem de aparecer no filtro).
+  const chipsCategoria = categoriasEmUso(pecas, categorias)
   const tagsCatalogo = tagsDisponiveis(pecas, TAGS_SUGERIDAS)
   const termo = normalizar(busca.trim())
 
   // Pesquisa e filtros são combináveis: categoria (uma) × tags (uma ou mais).
+  // A comparação é sempre pela `chave` resolvida, nunca por `peca.categoria`:
+  // uma peça com `categoriaId` órfão tem de continuar a aparecer na base.
   const visiveis = pecas.filter(
     (p) =>
-      (filtro === 'todas' || p.categoria === filtro) &&
+      (filtro === 'todas' || chaveCategoria(p, categorias) === filtro) &&
       temAlgumaTag(p, tagsAtivas) &&
-      correspondePeca(p, termo),
+      correspondeBusca(p, termo, categorias),
   )
 
   const aFiltrar = termo !== '' || filtro !== 'todas' || tagsAtivas.length > 0
@@ -176,7 +192,7 @@ export function PecasPage() {
           <SearchInput
             valor={busca}
             onChange={setBusca}
-            placeholder="Nome, marca ou tecido"
+            placeholder="Nome, marca, tecido ou categoria"
           />
 
           <div className="flex flex-col gap-3">
@@ -186,12 +202,12 @@ export function PecasPage() {
                 onClick={() => setFiltro('todas')}
                 label="Todas"
               />
-              {categoriasPresentes.map((c) => (
+              {chipsCategoria.map((o) => (
                 <Chip
-                  key={c}
-                  selecionado={filtro === c}
-                  onClick={() => setFiltro(c)}
-                  label={CATEGORIA_LABELS[c]}
+                  key={o.chave}
+                  selecionado={filtro === o.chave}
+                  onClick={() => setFiltro(o.chave)}
+                  label={o.label}
                 />
               ))}
             </div>

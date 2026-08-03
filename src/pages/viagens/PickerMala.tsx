@@ -1,10 +1,13 @@
 import { useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { EmptyState } from '../../components/EmptyState'
 import { PecaCard } from '../../components/PecaCard'
 import { SearchInput } from '../../components/SearchInput'
 import { Simbolo } from '../../components/Simbolo'
+import { categoriasRepo } from '../../db/repo'
+import { nomeCategoria } from '../../lib/categorias'
 import { normalizar } from '../../lib/texto'
-import { CATEGORIA_LABELS, type Peca } from '../../types'
+import type { Peca } from '../../types'
 
 interface Props {
   /** Catálogo completo. */
@@ -27,6 +30,9 @@ export function PickerMala({
   onTirar,
   onFechar,
 }: Props) {
+  // Tabela minúscula de rótulos, lida aqui em vez de atravessar o
+  // `ViagemDetalhe` e a `ViagensPage` por prop.
+  const categorias = useLiveQuery(() => categoriasRepo.getAll()) ?? []
   const [busca, setBusca] = useState('')
 
   const termo = normalizar(busca.trim())
@@ -35,7 +41,8 @@ export function PickerMala({
         normalizar(
           [
             peca.nome ?? '',
-            CATEGORIA_LABELS[peca.categoria],
+            // O nome que o utilizador deu ("Polo"), com a base como rede.
+            nomeCategoria(peca, categorias),
             peca.marca,
             peca.tecido,
           ].join(' '),

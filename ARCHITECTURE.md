@@ -89,7 +89,34 @@ interface DailyWeather {
 }
 ```
 
-Tabelas Dexie: `pecas`, `outfits`, `viagens`, `checkins`. Schema **version(2)**: campos `nome`, `tags`, `favorito`, `mala` com defaults. Schema **version(3)**: ocasiões. Schema **version(4)**: apaga `Peca.cor`.
+Tabelas Dexie: `pecas`, `outfits`, `viagens`, `checkins`, `categorias` (v5). Schema **version(2)**: campos `nome`, `tags`, `favorito`, `mala` com defaults. Schema **version(3)**: ocasiões. Schema **version(4)**: apaga `Peca.cor`. Schema **version(5)**: categorias do utilizador.
+
+### v5 — categorias criadas pelo utilizador
+
+O catálogo de categorias era fechado e faltavam peças reais (um polo, por exemplo). Passa a poder acrescentar-se — **sem abrir o tipo `Categoria`**, que é o que protege o motor.
+
+```ts
+interface CategoriaCustom {
+  id?: number;
+  nome: string;        // "Polo" — o que o utilizador vê
+  base: Categoria;     // "tshirt" — o que o motor vê
+  createdAt: Date;
+}
+
+interface Peca {
+  categoria: Categoria;       // continua o union fechado: a BASE
+  categoriaId?: number;       // v5 — aponta para a CategoriaCustom escolhida
+  …
+}
+```
+
+**Porquê dois campos em vez de `categoria: string`**: a categoria alimenta dois cálculos — `PESO_CATEGORIA` (casaco ×2, principais ×1, sapatos/acessórios ×0.5) e a base de `warmthSugerido`. Uma categoria nova sem esses valores daria `undefined` → `NaN` no `outfitWarmth`, partindo as sugestões sem erro visível. Ao pedir "parecida com…" na criação, a app deriva os dois valores de uma pergunta que o utilizador percebe, e o motor continua a receber apenas categorias que conhece. **`src/engine/` não muda.**
+
+Regras:
+- O nome é o que aparece em toda a UI (cartões, detalhe, filtros); sem `categoriaId`, mostra-se o rótulo da base.
+- Filtros do catálogo listam as categorias base em uso **mais** as do utilizador.
+- Apagar uma categoria do utilizador não apaga peças: elas voltam a mostrar-se pela base (`categoriaId` é limpo). Nunca destruir dados por causa de uma etiqueta.
+- Nomes duplicados (mesmo nome, ignorando acentos e maiúsculas) são recusados na criação.
 
 ### v3 — Ocasiões e vários check-ins por dia
 
@@ -175,14 +202,19 @@ que está guardado e o pedido de storage persistente.
   "versao": 1,          // versão do formato do ficheiro
   "schemaDexie": 2,     // versão do schema na altura da exportação (informativo)
   "exportadoEm": "2026-07-27T04:37:53.622Z",
-  "dados": { "pecas": [], "outfits": [], "viagens": [], "checkins": [] }
+  "dados": { "pecas": [], "outfits": [], "viagens": [], "checkins": [],
+             "categorias": [] }
 }
 ```
 
 - As fotos (`Blob`) viajam como **data URL base64** (`data:image/jpeg;base64,…`);
   as datas em ISO, e voltam a ser `Date` no restauro.
-- Os **ids são preservados** tal e qual: `Outfit.pecaIds` e `Viagem.mala`
-  ligam-se por id e reatribuí-los partiria as ligações.
+- Os **ids são preservados** tal e qual: `Outfit.pecaIds`, `Viagem.mala` e
+  `Peca.categoriaId` ligam-se por id e reatribuí-los partiria as ligações.
+- `categorias` entrou na v5 e é **opcional na leitura**: os ficheiros
+  exportados antes dela restauram-se na mesma (ficam sem categorias do
+  utilizador, e as peças mostram-se pelos rótulos base). Sem esta lista,
+  restaurar num telemóvel novo renomeava o guarda-roupa todo.
 - Nome do ficheiro: `grwm-backup-YYYY-MM-DD.json`.
 
 **Restaurar substitui, não junta.** O restauro apaga o conteúdo atual e escreve

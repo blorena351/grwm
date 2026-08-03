@@ -1,18 +1,17 @@
 import { useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { Chip } from '../../components/Chip'
 import { PecaCard } from '../../components/PecaCard'
 import { SearchInput } from '../../components/SearchInput'
 import { TagChips } from '../../components/TagChips'
+import { categoriasRepo } from '../../db/repo'
+import { categoriasEmUso, chaveCategoria } from '../../lib/categorias'
 import { correspondePeca } from '../../lib/pecas'
 import { normalizar } from '../../lib/texto'
-import {
-  CATEGORIAS,
-  CATEGORIA_LABELS,
-  type Categoria,
-  type Peca,
-} from '../../types'
+import type { Peca } from '../../types'
 
-type Filtro = Categoria | 'todas'
+/** `todas` ou a `chave` de uma opção (`base:tshirt` / `custom:3`). */
+type Filtro = string
 
 interface Props {
   /** Catálogo completo. */
@@ -23,18 +22,22 @@ interface Props {
 
 /** Seleção múltipla de peças do catálogo, pesquisável e filtrável. */
 export function PecaPicker({ pecas, selecionados, onToggle }: Props) {
+  // As categorias do utilizador leem-se aqui, e não por prop: é uma tabela
+  // minúscula de rótulos, e passá-la por prop obrigava a mexer no
+  // `OutfitForm` e na `OutfitsPage` — páginas de outra feature — só para
+  // atravessar um valor.
+  const categorias = useLiveQuery(() => categoriasRepo.getAll()) ?? []
   const [busca, setBusca] = useState('')
   const [filtro, setFiltro] = useState<Filtro>('todas')
   const [tagsAtivas, setTagsAtivas] = useState<string[]>([])
 
   const termo = normalizar(busca.trim())
-  const categoriasPresentes = CATEGORIAS.filter((c) =>
-    pecas.some((p) => p.categoria === c),
-  )
+  const chipsCategoria = categoriasEmUso(pecas, categorias)
   const tagsCatalogo = [...new Set(pecas.flatMap((p) => p.tags))]
 
   const visiveis = pecas.filter((peca) => {
-    if (filtro !== 'todas' && peca.categoria !== filtro) return false
+    if (filtro !== 'todas' && chaveCategoria(peca, categorias) !== filtro)
+      return false
     if (tagsAtivas.length > 0 && !tagsAtivas.some((t) => peca.tags.includes(t)))
       return false
     return correspondePeca(peca, termo)
@@ -67,12 +70,12 @@ export function PecaPicker({ pecas, selecionados, onToggle }: Props) {
           onClick={() => setFiltro('todas')}
           label="Todas"
         />
-        {categoriasPresentes.map((c) => (
+        {chipsCategoria.map((o) => (
           <Chip
-            key={c}
-            selecionado={filtro === c}
-            onClick={() => setFiltro(c)}
-            label={CATEGORIA_LABELS[c]}
+            key={o.chave}
+            selecionado={filtro === o.chave}
+            onClick={() => setFiltro(o.chave)}
+            label={o.label}
           />
         ))}
       </div>
