@@ -5,7 +5,7 @@ Webapp pessoal de guarda-roupa: catálogo de peças e outfits, meteorologia + lo
 - Stack: Vite + React 18 + TypeScript + Tailwind. Sem backend; dados em IndexedDB (Dexie).
 - UI em Português de Portugal, mobile-first.
 - Nota wiki do projeto: `~/Documents/Obsidian/Personal/grwm.md`.
-- **graphify**: projeto novo em construção — correr `/graphify` apenas quando o MVP estiver completo, não durante o scaffold.
+- **graphify**: opcional. Correr só se o repositório ficar difícil de percorrer.
 
 ---
 
